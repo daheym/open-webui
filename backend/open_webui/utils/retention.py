@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import os
 import time
 from contextlib import asynccontextmanager
 from uuid import uuid4
@@ -54,11 +55,21 @@ async def lock(db, token=None):
     return await db.get(RetentionState, 1)
 
 
+def force_dry_run():
+    # Only an explicit false can turn off a configured deployment lock.
+    return os.getenv('DATA_RETENTION_FORCE_DRY_RUN', 'false').lower() != 'false'
+
+
 def policy_of(state):
-    return Policy.model_validate(state.policy) if state.policy is not None else Policy.defaults()
+    policy = Policy.model_validate(state.policy) if state.policy is not None else Policy.defaults()
+    if force_dry_run():
+        policy.dry_run = True
+    return policy
 
 
 async def save(policy, confirm):
+    if not policy.dry_run and force_dry_run():
+        raise PermissionError('Dry-run enforced by deployment')
     async with AsyncSessionLocal.begin() as db:
         state = await lock(db)
         if state.active:
@@ -178,7 +189,7 @@ class Execution:
         self.redis = redis
         self.job = job
         self.policy = Policy.model_validate(job.policy)
-        self.destructive = job.mode in ('cleanup', 'scheduled') and not self.policy.dry_run
+        self.destructive = job.mode in ('cleanup', 'scheduled') and not self.policy.dry_run and not force_dry_run()
         self.cutoff = job.started - self.policy.retention_days * 86400
         self.report = Report()
         self.start = time.monotonic()

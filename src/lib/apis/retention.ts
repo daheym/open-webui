@@ -22,6 +22,7 @@ export type Job = {
 	report: Record<string, number | Record<string, number>>;
 };
 export type Status = {
+	force_dry_run: boolean;
 	last_attempt: number | null;
 	last_success: number | null;
 	next_run: number | null;

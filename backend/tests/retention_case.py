@@ -64,6 +64,18 @@ def uid():
 
 
 class Tests(unittest.TestCase):
+    def test_force_dry_run(self):
+        stored = Policy(dry_run=False)
+        state = SimpleNamespace(policy=stored.model_dump())
+        job = SimpleNamespace(started=service.now(), mode='scheduled', policy=state.policy)
+        for value in ('true', 'TRUE', 'invalid', ''):
+            with self.subTest(value=value), patch.dict(os.environ, DATA_RETENTION_FORCE_DRY_RUN=value):
+                self.assertTrue(service.policy_of(state).dry_run)
+                self.assertFalse(service.Execution(job).destructive)
+                self.assertFalse(state.policy['dry_run'])
+                with self.assertRaises(PermissionError):
+                    asyncio.run(service.save(stored, confirm=True))
+
     def test_schedule(self):
         z = ZoneInfo('Europe/Berlin')
         for month, day, hours in [(3, 28, 23), (10, 24, 25)]:

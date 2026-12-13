@@ -3697,6 +3697,7 @@
 	"retention.deleted_vectors": "Vector entries removed",
 	"retention.description": "Inactivity starts at the last chat or message update. Reading a chat does not reset the clock. Linked knowledge documents are always preserved. Times below use your browser’s timezone.",
 	"retention.dry_run": "Dry-run mode",
+	"retention.forced": "This deployment only allows dry runs. No chats or files will be deleted.",
 	"retention.duration_ms": "Duration (ms)",
 	"retention.eligible_chats": "Eligible chats in batch",
 	"retention.eligible_files": "Eligible files",

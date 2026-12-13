@@ -140,10 +140,17 @@
 	{/if}
 	{#if policy}
 		<p class="text-xs text-base-500 dark:text-base-400">{$i18n.t('retention.description')}</p>
+		{#if status?.force_dry_run}
+			<p class="text-xs font-medium">{$i18n.t('retention.forced')}</p>
+		{/if}
 		<form class="flex flex-col gap-2" on:submit|preventDefault={() => submit('save')}>
 			{#each toggles as key}
 				<AdminSettingRow let:labelId label={$i18n.t('retention.' + key)}>
-					<Switch ariaLabelledbyId={labelId} bind:state={policy[key]} disabled={busy} />
+					<Switch
+						ariaLabelledbyId={labelId}
+						bind:state={policy[key]}
+						disabled={busy || (key === 'dry_run' && status?.force_dry_run !== false)}
+					/>
 				</AdminSettingRow>
 			{/each}
 			<AdminSettingRow let:labelId label={$i18n.t('retention.days')}>

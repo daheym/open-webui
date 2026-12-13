@@ -33,6 +33,7 @@ class Run(BaseModel):
 
 
 class Status(BaseModel):
+    force_dry_run: bool
     last_attempt: int | None
     last_success: int | None
     next_run: int | None
@@ -54,6 +55,8 @@ async def configure(form: Save) -> Policy:
     policy = Policy(**form.model_dump(exclude={'confirm'}))
     try:
         await retention.save(policy, form.confirm)
+    except PermissionError:
+        raise HTTPException(403, 'Dry-run enforced by deployment')
     except retention.Busy:
         raise HTTPException(409, 'Retention job in progress')
     except retention.ConfirmationRequired:
@@ -68,6 +71,7 @@ async def status() -> Status:
         recent = list(await db.scalars(select(RetentionJob).order_by(RetentionJob.started.desc()).limit(10)))
         files = select(func.count()).select_from(RetentionFile)
         return Status(
+            force_dry_run=retention.force_dry_run(),
             last_attempt=state.last_attempt,
             last_success=state.last_success,
             next_run=state.next_run,

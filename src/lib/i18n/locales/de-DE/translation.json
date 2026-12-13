@@ -3697,6 +3697,7 @@
 	"retention.deleted_vectors": "Gelöschte Vektoreinträge",
 	"retention.description": "Die Frist beginnt mit der letzten Änderung am Chat oder an einer Nachricht. Lesen setzt die Frist nicht zurück. Verknüpfte Wissensdokumente bleiben immer erhalten. Zeitangaben im Bericht gelten in der Zeitzone des Browsers.",
 	"retention.dry_run": "Testmodus",
+	"retention.forced": "Diese Installation erlaubt nur Testläufe. Es werden keine Chats oder Dateien gelöscht.",
 	"retention.duration_ms": "Dauer (ms)",
 	"retention.eligible_chats": "Fällige Chats im Lauf",
 	"retention.eligible_files": "Fällige Dateien",

@@ -5,13 +5,17 @@ Administrators can open **Settings → Admin → Database → Data retention pol
 daily run at 03:00 Europe/Berlin is a simulation. The results describe one
 bounded execution. A preview never authorizes or reserves a deletion.
 
+For the DGX Spark use the [isolated ARM64 runbook](retention-arm64.md).
+Its image and Compose project enforce dry-run mode. Production deployment and
+destructive activation each require separate approval.
+
 ## Activation
 
 1. Make a consistent backup of the application database, uploaded objects and vector data. Verify that restoration works.
 2. Deploy the same image on every worker with dry-run enabled. Check the next run and the configured timezone.
 3. Save the settings and preview cleanup. Run a dry-run and inspect **Cleanup history**, including skipped resources and errors.
-4. Verify the protection rules against a staging copy with known pinned chats, shared files, knowledge documents, images and recent messages. Reports intentionally contain counts rather than titles or messages.
-5. After approval, disable dry-run, save and confirm. Automatic runs can now permanently delete data. Manual deletion requires separate confirmation. Saving any destructive policy requires confirmation again.
+4. Verify the protection rules against synthetic fixtures with known pinned chats, shared files, knowledge documents, images and recent messages. Reports intentionally contain counts rather than titles or messages.
+5. Only on a separately approved deployment without the dry-run lock, disable dry-run, save and confirm. Automatic runs can now permanently delete data. Manual deletion requires separate confirmation. Saving any destructive policy requires confirmation again.
 6. Monitor the first destructive run. Check the pending file count, retry exhaustion, application logs, database load and storage metrics. Re-enable dry-run if results are unexpected.
 
 **Automatic retention** controls scheduled execution. Manual previews and dry-runs remain available. A manual cleanup requires a saved destructive policy and explicit confirmation even when scheduling is off. Saving is blocked during a job. Disabling the scheduler does not undo committed changes.
@@ -41,24 +45,21 @@ Ambiguous wall times use their first occurrence. Nonexistent wall times are skip
 A run over five minutes late is skipped unless catch-up is enabled. Catch-up runs
 once and schedules the next future occurrence. Timestamps in the UI use the browser timezone.
 
-For Docker, build the image from this checkout. Add the environment entries from
-`.env.example` with `--env-file` or pass them in your Compose service. For example,
-merge these settings into the existing service and retain the existing volume name.
+### Deployment lock
 
-```yaml
-services:
-  open-webui:
-    build: .
-    volumes:
-      - open-webui:/app/backend/data
-    environment:
-      DATA_RETENTION_DAYS: "30"
-      DATA_RETENTION_DRY_RUN: "true"
-      DATA_RETENTION_TIMEZONE: Europe/Berlin
-      DATA_RETENTION_SCHEDULE: "0 3 * * *"
-volumes:
-  open-webui: {}
-```
+`DATA_RETENTION_FORCE_DRY_RUN=true` overrides the effective policy on every
+worker, including previously saved policies and scheduled executions. The status
+API exposes `force_dry_run`. The admin interface disables the dry-run switch,
+the server rejects a destructive policy with HTTP 403, and cleanup cannot start.
+The lock does not rewrite a previously saved policy on read. Saving while locked
+persists a dry-run policy. Check the stored setting before any approved removal of
+the lock, because an older policy could otherwise become active again.
+
+The standard source build leaves the lock unset by default. The separate ARM64
+image enables it by default. Only the literal value `false` (case insensitive)
+disables a configured lock. Apply the same setting to all workers. The lock
+applies to retention only. Other application actions such as user-initiated
+chat deletion retain their existing behavior.
 
 A Compose interpolation file alone need not populate container environment variables.
 Use persistent storage across recreations. For replicas use a common PostgreSQL
@@ -166,8 +167,9 @@ while the workers are stopped. Never remove an intent to hide an error.
 
 Run Alembic upgrade through the usual application startup with one migration
 leader before scaling out. Revision `ea4b7f019d32` follows `3b7e1c9a5f20`.
-It creates three retention tables and a chat-file lookup index. Rolling back
-the application can leave the additive schema in place. Disable scheduling,
+It creates three retention tables and a chat-file lookup index. An older Alembic tree may reject an unknown
+revision on startup. Restore the coordinated pre-upgrade backup or use the
+custom image to downgrade before reverting to the previous application. Disable scheduling,
 wait for idle, resolve pending work and back up the journal before downgrading
 the schema through Alembic to the predecessor. Downgrade drops the policy,
 history, pending intents and index. Restoring deleted content requires a verified
@@ -192,7 +194,8 @@ Do not rotate provider namespaces with pending work. Validate custom integration
 before enabling deletion. Review new models, timestamp semantics and vector
 adapters on each upstream update.
 
-With the project environment active, install `backend/tests/requirements-retention.txt`
+The following full suites exercise destructive paths on disposable fixtures.
+Keep them separate from a dry-run-only validation. With the project environment active, install `backend/tests/requirements-retention.txt`
 as test-only dependencies. Run `python backend/tests/test_retention.py` for temporary
 SQLite and PostgreSQL databases, local files, Moto S3 and in-memory Qdrant.
 The browser test requires a built frontend and Chromium. Run
