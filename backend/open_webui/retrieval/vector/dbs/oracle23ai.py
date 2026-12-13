@@ -51,6 +51,7 @@ from open_webui.config import (
     ORACLE_WALLET_PASSWORD,
 )
 from open_webui.retrieval.vector.main import (
+    empty_get_result,
     GetResult,
     SearchResult,
     VectorDBBase,
@@ -666,7 +667,7 @@ class Oracle23aiClient(VectorDBBase):
 
             if not results:
                 log.debug('No results found.')
-                return None
+                return empty_get_result()
 
             ids = [[row[0] for row in results]]
             documents = [[row[1].read() if isinstance(row[1], oracledb.LOB) else str(row[1]) for row in results]]

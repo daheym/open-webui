@@ -254,7 +254,8 @@ class GCSStorageProvider(StorageProvider):
         try:
             filename = file_path.removeprefix('gs://').split('/')[1]
             blob = self.bucket.get_blob(filename)
-            blob.delete()
+            if blob is not None:
+                blob.delete()
         except NotFound as e:
             raise RuntimeError(f'Error deleting file from GCS: {e}')
 

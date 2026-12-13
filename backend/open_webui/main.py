@@ -155,7 +155,9 @@ from open_webui.models.messages import Messages
 from open_webui.models.models import Models, normalize_model_tags
 from open_webui.models.groups import Groups, resolve_group_default_models
 from open_webui.models.users import Users
+from open_webui.utils import retention
 from open_webui.routers import (
+    retention as retention_router,
     activity,
     apps,
     analytics,
@@ -485,6 +487,8 @@ async def lifespan(app: FastAPI):
     from open_webui.utils.automations import scheduler_worker_loop
 
     app.state.scheduler_worker_loop = asyncio.create_task(scheduler_worker_loop(app))
+    app.state.retention_tasks = set()
+    app.state.retention_scheduler = retention.spawn(app, retention.scheduler(app))
 
     if await Config.get('models.base_models_cache'):
         try:
@@ -585,6 +589,7 @@ async def lifespan(app: FastAPI):
     app.state.periodic_usage_pool_cleanup.cancel()
     app.state.periodic_session_pool_cleanup.cancel()
     app.state.scheduler_worker_loop.cancel()
+    await retention.shutdown(app)
 
     await publish_event(request, EVENTS.SYSTEM_SHUTDOWN_COMPLETED, source='system')
 
@@ -807,6 +812,7 @@ app.include_router(users.router, prefix='/api/v1/users', tags=['users'])
 app.include_router(activity.router, prefix='/api/v1/activity', tags=['activity'])
 app.include_router(apps.router, prefix='/api/v1/apps', tags=['apps'])
 app.include_router(channels.router, prefix='/api/v1/channels', tags=['channels'])
+app.include_router(retention_router.router, prefix='/api/v1/admin/data-retention', tags=['data-retention'])
 app.include_router(chats.router, prefix='/api/v1/chats', tags=['chats'])
 app.include_router(comments.router, prefix='/api/v1/comments', tags=['comments'])
 app.include_router(notes.router, prefix='/api/v1/notes', tags=['notes'])

@@ -20,6 +20,7 @@ from open_webui.config import (
 )
 from open_webui.internal.db import ScopedSession, enable_iam_token_auth
 from open_webui.retrieval.vector.main import (
+    empty_get_result,
     GetResult,
     SearchResult,
     VectorDBBase,
@@ -726,7 +727,7 @@ class PgvectorClient(VectorDBBase):
 
                 if not results:
                     self.session.rollback()
-                    return None
+                    return empty_get_result()
 
                 ids = [[result.id for result in results]]
                 documents = [[result.text for result in results]]

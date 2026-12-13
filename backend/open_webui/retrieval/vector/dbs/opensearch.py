@@ -12,6 +12,7 @@ from open_webui.config import (
     OPENSEARCH_USERNAME,
 )
 from open_webui.retrieval.vector.main import (
+    empty_get_result,
     GetResult,
     SearchResult,
     VectorDBBase,
@@ -43,7 +44,7 @@ class OpenSearchClient(VectorDBBase):
 
     def _result_to_get_result(self, result) -> GetResult:
         if not result['hits']['hits']:
-            return None
+            return empty_get_result()
 
         ids = []
         documents = []

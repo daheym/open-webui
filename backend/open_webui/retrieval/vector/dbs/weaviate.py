@@ -18,6 +18,7 @@ from open_webui.config import (
     WEAVIATE_SKIP_INIT_CHECKS,
 )
 from open_webui.retrieval.vector.main import (
+    empty_get_result,
     GetResult,
     SearchResult,
     VectorDBBase,
@@ -291,7 +292,7 @@ class WeaviateClient(VectorDBBase):
                 metadatas.append(_convert_uuids_to_strings(properties))
 
             if not ids:
-                return None
+                return empty_get_result()
 
             return GetResult(
                 **{

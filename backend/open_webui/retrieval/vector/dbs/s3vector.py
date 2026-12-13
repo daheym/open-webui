@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Union
 import boto3
 from open_webui.config import S3_VECTOR_BUCKET_NAME, S3_VECTOR_REGION
 from open_webui.retrieval.vector.main import (
+    strict_reads,
     GetResult,
     SearchResult,
     VectorDBBase,
@@ -126,6 +127,8 @@ class S3VectorClient(VectorDBBase):
             self.client.get_index(vectorBucketName=self.bucket_name, indexName=collection_name)
             return True
         except Exception as e:
+            if strict_reads.get():
+                raise
             log.error(f"Error checking if index '{collection_name}' exists: {e}")
             return False
 
@@ -559,6 +562,8 @@ class S3VectorClient(VectorDBBase):
                 return GetResult(ids=[[]], documents=[[]], metadatas=[[]])
 
         except Exception as e:
+            if strict_reads.get():
+                raise
             log.error(f"Error retrieving vectors from collection '{collection_name}': {str(e)}")
             # Handle specific AWS exceptions
             if hasattr(e, 'response') and 'Error' in e.response:

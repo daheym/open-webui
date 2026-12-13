@@ -23,6 +23,7 @@ from open_webui.config import (
     MARIADB_VECTOR_POOL_TIMEOUT,
 )
 from open_webui.retrieval.vector.main import (
+    empty_get_result,
     GetResult,
     SearchResult,
     VectorDBBase,
@@ -495,7 +496,7 @@ class MariaDBVectorClient(VectorDBBase):
                 cur.execute(sql, params)
                 rows = cur.fetchall()
                 if not rows:
-                    return None
+                    return empty_get_result()
                 ids = [[str(r[0]) for r in rows]]
                 documents = [[r[1] for r in rows]]
                 metadatas = [[_safe_json(r[2]) for r in rows]]

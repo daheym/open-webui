@@ -18,6 +18,7 @@ from open_webui.config import (
     SSL_ASSERT_FINGERPRINT,
 )
 from open_webui.retrieval.vector.main import (
+    empty_get_result,
     GetResult,
     SearchResult,
     VectorDBBase,
@@ -62,7 +63,7 @@ class ElasticsearchClient(VectorDBBase):
     # Status: works
     def _scan_result_to_get_result(self, result) -> GetResult:
         if not result:
-            return None
+            return empty_get_result()
         ids = []
         documents = []
         metadatas = []

@@ -11,6 +11,7 @@
 	import { exportConfig, importConfig } from '$lib/apis/configs';
 	import AdminSettingRow from './AdminSettingRow.svelte';
 	import AdminSettingSection from './AdminSettingSection.svelte';
+	import Retention from './Retention.svelte';
 
 	const i18n: any = getContext('i18n');
 
@@ -80,7 +81,9 @@
 			}}
 		/>
 
-		<AdminSettingSection title={$i18n.t('settings.admin.db.sections.config.title')} first>
+		<Retention />
+
+		<AdminSettingSection title={$i18n.t('settings.admin.db.sections.config.title')}>
 			<AdminSettingRow
 				let:labelId
 				label={$i18n.t('settings.admin.db.importConfig.label')}

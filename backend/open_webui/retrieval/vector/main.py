@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from contextvars import ContextVar
 from typing import Any, Dict, List, Optional, Union
 
 from pydantic import BaseModel
@@ -15,6 +16,15 @@ class GetResult(BaseModel):
     ids: Optional[List[List[str]]]
     documents: Optional[List[List[str]]]
     metadatas: Optional[List[List[Any]]]
+
+
+# asyncio.to_thread propagates this flag without changing the existing vector
+# protocol or the empty-result semantics used by ordinary retrieval requests.
+strict_reads = ContextVar('strict_vector_reads', default=False)
+
+
+def empty_get_result() -> GetResult | None:
+    return GetResult(ids=[[]], documents=[[]], metadatas=[[]]) if strict_reads.get() else None
 
 
 class SearchResult(GetResult):

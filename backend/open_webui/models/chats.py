@@ -2950,21 +2950,28 @@ class ChatTable:
             log.info("Count of chats for folders '%s': %s", folder_ids, count)
             return count
 
+    async def delete_chat_rows(self, id: str, session: AsyncSession):
+        """Caller owns the transaction, authorization and post-commit notifications."""
+        from open_webui.models.shared_chats import SharedChat
+
+        await session.execute(delete(SharedChat).filter_by(chat_id=id))
+        await session.execute(delete(ChatFile).filter_by(chat_id=id))
+        await session.execute(update(AutomationRun).filter_by(chat_id=id).values(chat_id=None))
+        recipients = await delete_resource_comments('chat', select(Chat.id).filter_by(id=id), db=session)
+        await session.execute(delete(ChatMessage).filter_by(chat_id=id))
+        await delete_resource_tags('chat', select(Chat.id).filter_by(id=id), session)
+        await session.execute(delete(ChatViewState).where(ChatViewState.chat_id.in_(select(Chat.id).filter_by(id=id))))
+        await session.execute(delete(Chat).filter_by(id=id))
+        return recipients
+
     async def delete_chat_by_id(self, id: str, db: AsyncSession | None = None) -> bool:
         try:
             async with get_async_db_context(db) as session:
-                await session.execute(update(AutomationRun).filter_by(chat_id=id).values(chat_id=None))
-                recipients = await delete_resource_comments('chat', select(Chat.id).filter_by(id=id), db=session)
-                await session.execute(delete(ChatMessage).filter_by(chat_id=id))
-                await delete_resource_tags('chat', select(Chat.id).filter_by(id=id), session)
-                await session.execute(
-                    delete(ChatViewState).where(ChatViewState.chat_id.in_(select(Chat.id).filter_by(id=id)))
-                )
-                await session.execute(delete(Chat).filter_by(id=id))
+                recipients = await self.delete_chat_rows(id, session)
                 await session.commit()
                 await emit_changes(recipients)
 
-                return True and await self.delete_shared_chat_by_chat_id(id, db=session)
+                return True
         except Exception:
             return False
 

@@ -63,6 +63,7 @@ from open_webui.config import (
     OPENGAUSS_POOL_TIMEOUT,
 )
 from open_webui.retrieval.vector.main import (
+    empty_get_result,
     GetResult,
     SearchResult,
     VectorDBBase,
@@ -335,7 +336,7 @@ class OpenGaussClient(VectorDBBase):
 
             if not results:
                 self.session.rollback()
-                return None
+                return empty_get_result()
 
             ids = [[result.id for result in results]]
             documents = [[result.text for result in results]]
