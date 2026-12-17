@@ -1,15 +1,19 @@
 """Isolated subprocess for tests/test_retention.py."""
 
 # ruff: noqa: E402 -- database and storage must be isolated before importing the app.
+import atexit
 import asyncio
 import datetime as dt
 import os
 import secrets
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+from urllib.parse import quote
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -22,7 +26,7 @@ if __name__ != '__main__':
 temp = tempfile.TemporaryDirectory()
 root = Path(temp.name)
 for name in list(os.environ):
-    if name.startswith(('DATABASE_', 'DATA_RETENTION_', 'WEBUI_ADMIN_')):
+    if name.startswith(('DATABASE_', 'DATA_RETENTION_', 'WEBUI_ADMIN_', 'PG')):
         del os.environ[name]
 os.environ.update(
     DATA_DIR=str(root),
@@ -35,10 +39,32 @@ os.environ.update(
     ENABLE_DB_MIGRATIONS='true',
 )
 if os.getenv('TEST_POSTGRES'):
-    import pgserver
-
-    server = pgserver.get_server(root / 'postgres')
-    os.environ['DATABASE_URL'] = server.get_uri()
+    # Debian installs the native binaries outside PATH. No published ports,
+    # external credentials or shared clusters, including on Linux ARM64.
+    initdb = shutil.which('initdb') or next(Path('/usr/lib/postgresql').glob('*/bin/initdb'), None)
+    if not initdb:
+        raise RuntimeError('Install PostgreSQL server tools or use make fork-test')
+    cluster = str(root / 'postgres')
+    subprocess.run(
+        [
+            initdb,
+            '-D',
+            cluster,
+            '-U',
+            'postgres',
+            '-E',
+            'UTF8',
+            '--no-locale',
+            '--no-sync',
+            '--auth-local=trust',
+            '--auth-host=reject',
+        ],
+        check=True,
+    )
+    pg_ctl = [Path(initdb).with_name('pg_ctl'), '-D', cluster, '-w']
+    subprocess.run([*pg_ctl, '-l', root / 'postgres.log', '-o', f"-F -h '' -k '{root}'", 'start'], check=True)
+    atexit.register(subprocess.run, [*pg_ctl, '-m', 'fast', 'stop'], check=True)
+    os.environ['DATABASE_URL'] = 'postgresql://postgres@/postgres?host=' + quote(str(root), safe='')
 
 from open_webui.internal.db import AsyncSessionLocal as Session
 from open_webui.internal.db import async_engine
@@ -64,6 +90,38 @@ def uid():
 
 
 class Tests(unittest.TestCase):
+    def test_retrieval_falls_back_to_user_question(self):
+        from open_webui.utils import middleware
+
+        question = 'Where is the known document?'
+        body = {
+            'model': 'test',
+            'messages': [{'role': 'user', 'content': question}],
+            'metadata': {'files': [{'type': 'file', 'id': uid()}]},
+        }
+        source = {'document': ['known document']}
+        for content, expected in [
+            (None, [question]),
+            ('   ', [question]),
+            ('{"queries":["", "  ", null]}', [question]),
+            ('{"queries":["", "known document"]}', ['known document']),
+        ]:
+            response = {'choices': [{'message': {'content': content}}]}
+            with (
+                self.subTest(content=content),
+                patch.object(middleware, 'generate_queries', AsyncMock(return_value=response)),
+                patch.object(middleware.Config, 'get_many', AsyncMock(return_value={})),
+                patch.object(middleware, 'get_app_reranking_function', AsyncMock(return_value=None)),
+                patch.object(middleware, 'get_sources_from_items', AsyncMock(return_value=[source])) as search,
+            ):
+                _, result = asyncio.run(
+                    middleware.chat_completion_files_handler(
+                        SimpleNamespace(app=app), body, {'__event_emitter__': AsyncMock()}, SimpleNamespace()
+                    )
+                )
+                self.assertEqual(search.await_args.kwargs['queries'], expected)
+                self.assertEqual(result['sources'], [source])
+
     def test_force_dry_run(self):
         stored = Policy(dry_run=False)
         state = SimpleNamespace(policy=stored.model_dump())
@@ -494,8 +552,12 @@ class Tests(unittest.TestCase):
                 command.upgrade(cfg, 'head')
                 self.assertEqual(rows('SELECT version_num FROM alembic_version'), [(head,)])
                 self.assertEqual(rows('SELECT id, updated_at FROM chat ORDER BY id'), chats)
-                self.assertEqual(rows('SELECT last_attempt FROM retention_state'), [(123 if start == 'ea4b7f019d32' else None,)])
-                self.assertTrue({'resource_pin', 'retention_job', 'retention_file'} <= set(inspect(engine).get_table_names()))
+                self.assertEqual(
+                    rows('SELECT last_attempt FROM retention_state'), [(123 if start == 'ea4b7f019d32' else None,)]
+                )
+                self.assertTrue(
+                    {'resource_pin', 'retention_job', 'retention_file'} <= set(inspect(engine).get_table_names())
+                )
 
 
 if __name__ == '__main__':
