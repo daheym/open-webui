@@ -195,6 +195,66 @@ class BatchTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(selected['cleanup'], selected['preview'])
         self.assertEqual(selected['preview'], [self.files[0], *sorted(self.files[1:-2])[: service.MAX_FILES - 1]])
 
+    async def test_full_preview_batch_with_concurrent_writes(self):
+        import math
+        import time
+
+        from sqlalchemy import func, insert
+
+        await self.attach(service.MAX_FILES + 1)
+        async with Session.begin() as db:
+            rows = [
+                dict(
+                    id=uid(),
+                    user_id=self.owner,
+                    created_at=self.old + 1,
+                    updated_at=self.old + 1,
+                    chat={'content': 'sample' * 680},
+                    meta={},
+                )
+                for _ in range(service.MAX_CHATS)
+            ]
+            await db.execute(insert(Chat), rows)
+        job = await service.claim('preview', self.owner)
+        samples = []
+        done = asyncio.Event()
+
+        async def writer():
+            while not done.is_set():
+                started = time.monotonic()
+                async with Session.begin() as db:
+                    await db.execute(update(User).where(User.id == self.owner).values(last_active_at=service.now()))
+                samples.append(1000 * (time.monotonic() - started))
+                await asyncio.sleep(0.025)
+
+        task = asyncio.create_task(writer())
+        try:
+            await service.execute(job)
+        finally:
+            done.set()
+            await task
+        self.assertTrue(samples)
+        async with Session() as db:
+            report = (await db.get(RetentionJob, job.id)).report
+            self.assertEqual(report['errors'], {'chat_limit': 1, 'file_limit': 1}, report)
+            self.assertEqual(report['eligible_chats'], service.MAX_CHATS)
+            self.assertEqual(report['eligible_files'], service.MAX_FILES)
+            self.assertEqual(report['estimated_bytes'], 42 * service.MAX_FILES)
+            self.assertEqual(
+                await db.scalar(select(func.count()).select_from(Chat).where(Chat.user_id == self.owner)),
+                service.MAX_CHATS + 1,
+            )
+            self.assertEqual(
+                await db.scalar(select(func.count()).select_from(File).where(File.user_id == self.owner)),
+                service.MAX_FILES + 1,
+            )
+            p95 = sorted(samples)[math.ceil(len(samples) * 0.95) - 1]
+            print(
+                f'{db.bind.dialect.name} preview {report["duration_ms"]} ms, {len(samples)} concurrent writes, '
+                f'p95 {p95:.1f} ms, max {max(samples):.1f} ms',
+                flush=True,
+            )
+
     async def test_providers_allow_other_writers(self):
         await self.attach(indexed=True)
         key = self.files[0]
