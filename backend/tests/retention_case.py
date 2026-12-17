@@ -470,11 +470,32 @@ class Tests(unittest.TestCase):
 
         cfg = Config(OPEN_WEBUI_DIR / 'alembic.ini')
         cfg.set_main_option('script_location', str(OPEN_WEBUI_DIR / 'migrations'))
-        command.downgrade(cfg, '3b7e1c9a5f20')
-        self.assertNotIn('retention_file', inspect(engine).get_table_names())
-        self.assertIn('chat', inspect(engine).get_table_names())
-        command.upgrade(cfg, 'head')
-        self.assertIn('retention_job', inspect(engine).get_table_names())
+        from alembic.script import ScriptDirectory
+        from sqlalchemy import text
+
+        def rows(query):
+            with engine.connect() as conn:
+                return conn.execute(text(query)).all()
+
+        (head,) = ScriptDirectory.from_config(cfg).get_heads()
+        self.assertEqual(rows('SELECT version_num FROM alembic_version'), [(head,)])
+        chats = rows('SELECT id, updated_at FROM chat ORDER BY id')
+        # Exercise the common base, original fork and official v0.14.1 as starting points.
+        for start in ('3b7e1c9a5f20', 'ea4b7f019d32', '7d2f4b9c1e60'):
+            with self.subTest(start=start):
+                command.downgrade(cfg, '3b7e1c9a5f20')
+                self.assertNotIn('retention_file', inspect(engine).get_table_names())
+                command.upgrade(cfg, start)
+                self.assertEqual(rows('SELECT version_num FROM alembic_version'), [(start,)])
+                if start == 'ea4b7f019d32':
+                    with engine.begin() as conn:
+                        conn.execute(text('UPDATE retention_state SET last_attempt=123 WHERE id=1'))
+                command.upgrade(cfg, 'head')
+                command.upgrade(cfg, 'head')
+                self.assertEqual(rows('SELECT version_num FROM alembic_version'), [(head,)])
+                self.assertEqual(rows('SELECT id, updated_at FROM chat ORDER BY id'), chats)
+                self.assertEqual(rows('SELECT last_attempt FROM retention_state'), [(123 if start == 'ea4b7f019d32' else None,)])
+                self.assertTrue({'resource_pin', 'retention_job', 'retention_file'} <= set(inspect(engine).get_table_names()))
 
 
 if __name__ == '__main__':
