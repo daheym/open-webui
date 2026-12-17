@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { getContext, onMount } from 'svelte';
+	import { retentionLabel } from '$lib/i18n/retention';
 	import { toast } from 'svelte-sonner';
 	import { retention, type Job, type Policy, type Status } from '$lib/apis/retention';
 	import AdminSettingRow from './AdminSettingRow.svelte';
@@ -7,7 +8,7 @@
 	import Switch from '$lib/components/common/Switch.svelte';
 	import ConfirmDialog from '$lib/components/common/ConfirmDialog.svelte';
 
-	const i18n: any = getContext('i18n');
+	const i18n: typeof import('$lib/i18n').default = getContext('i18n');
 	const toggles = [
 		'enabled',
 		'cleanup_files',
@@ -35,7 +36,7 @@
 		'reclaimed_bytes',
 		'retries',
 		'duration_ms'
-	];
+	] as const;
 	let policy: Policy;
 	let saved: Policy;
 	let status: Status;
@@ -108,12 +109,13 @@
 			await refresh();
 		} catch (e) {
 			toast.error(
-				$i18n.t(
+				retentionLabel(
+					$i18n,
 					e instanceof Error && e.message === '429'
-						? 'retention.throttle'
+						? 'throttle'
 						: e instanceof Error && e.message === '422'
-							? 'retention.invalid'
-							: 'retention.error'
+							? 'invalid'
+							: 'error'
 				)
 			);
 		} finally {
@@ -129,23 +131,23 @@
 <ConfirmDialog
 	bind:show={confirming}
 	primaryAction="cancel"
-	title={$i18n.t('retention.confirm')}
-	message={$i18n.t(action === 'save' ? 'retention.warnSave' : 'retention.warnRun')}
+	title={retentionLabel($i18n, 'confirm')}
+	message={retentionLabel($i18n, action === 'save' ? 'warnSave' : 'warnRun')}
 	on:confirm={() => submit(action, true)}
 />
-<AdminSettingSection first title={$i18n.t('retention.title')}>
+<AdminSettingSection first title={retentionLabel($i18n, 'title')}>
 	{#if failed}
-		<p role="alert" class="text-xs text-red-500">{$i18n.t('retention.error')}</p>
+		<p role="alert" class="text-xs text-red-500">{retentionLabel($i18n, 'error')}</p>
 		<button class={button} type="button" on:click={load}>{$i18n.t('Retry')}</button>
 	{/if}
 	{#if policy}
-		<p class="text-xs text-base-500 dark:text-base-400">{$i18n.t('retention.description')}</p>
+		<p class="text-xs text-base-500 dark:text-base-400">{retentionLabel($i18n, 'description')}</p>
 		{#if status?.force_dry_run}
-			<p class="text-xs font-medium">{$i18n.t('retention.forced')}</p>
+			<p class="text-xs font-medium">{retentionLabel($i18n, 'forced')}</p>
 		{/if}
 		<form class="flex flex-col gap-2" on:submit|preventDefault={() => submit('save')}>
 			{#each toggles as key}
-				<AdminSettingRow let:labelId label={$i18n.t('retention.' + key)}>
+				<AdminSettingRow let:labelId label={retentionLabel($i18n, key)}>
 					<Switch
 						ariaLabelledbyId={labelId}
 						bind:state={policy[key]}
@@ -153,7 +155,7 @@
 					/>
 				</AdminSettingRow>
 			{/each}
-			<AdminSettingRow let:labelId label={$i18n.t('retention.days')}>
+			<AdminSettingRow let:labelId label={retentionLabel($i18n, 'days')}>
 				<select
 					id={labelId + '-control'}
 					class={input}
@@ -167,7 +169,7 @@
 					<option value={0}>{$i18n.t('Custom')}</option>
 				</select>
 				{#if !period}<input
-						aria-label={$i18n.t('retention.days')}
+						aria-label={retentionLabel($i18n, 'days')}
 						class={input}
 						type="number"
 						min="1"
@@ -177,10 +179,10 @@
 						bind:value={policy.retention_days}
 					/>{/if}
 			</AdminSettingRow>
-			<AdminSettingRow let:labelId label={$i18n.t('retention.time')}>
+			<AdminSettingRow let:labelId label={retentionLabel($i18n, 'time')}>
 				<input id={labelId + '-control'} type="time" required class={input} bind:value={time} />
 			</AdminSettingRow>
-			<AdminSettingRow let:labelId label={$i18n.t('retention.zone')}>
+			<AdminSettingRow let:labelId label={retentionLabel($i18n, 'zone')}>
 				<input
 					id={labelId + '-control'}
 					required
@@ -197,19 +199,19 @@
 					class={button}
 					disabled={busy || dirty}
 					type="button"
-					on:click={() => submit('preview')}>{$i18n.t('retention.preview')}</button
+					on:click={() => submit('preview')}>{retentionLabel($i18n, 'preview')}</button
 				>
 				<button
 					class={button}
 					disabled={busy || dirty}
 					type="button"
-					on:click={() => submit('dry_run')}>{$i18n.t('retention.test')}</button
+					on:click={() => submit('dry_run')}>{retentionLabel($i18n, 'test')}</button
 				>
 				<button
 					class={button + ' text-red-600 dark:text-red-400'}
 					disabled={busy || dirty || saved.dry_run}
 					type="button"
-					on:click={() => submit('cleanup')}>{$i18n.t('retention.run')}</button
+					on:click={() => submit('cleanup')}>{retentionLabel($i18n, 'run')}</button
 				>
 			</div>
 		</form>
@@ -218,28 +220,28 @@
 		<div class="rounded-xl bg-base-50 dark:bg-base-900 p-3 text-xs" aria-live="polite">
 			<dl class="grid grid-cols-2 gap-1">
 				{#each timestamps as key}
-					<dt>{$i18n.t('retention.' + key)}</dt>
+					<dt>{retentionLabel($i18n, key)}</dt>
 					<dd class="text-end">{date(status[key])}</dd>
 				{/each}
-				<dt>{$i18n.t('retention.status')}</dt>
+				<dt>{retentionLabel($i18n, 'status')}</dt>
 				<dd class="text-end">{status.latest?.status ?? '—'}</dd>
-				<dt>{$i18n.t('retention.outstanding')}</dt>
+				<dt>{retentionLabel($i18n, 'outstanding')}</dt>
 				<dd class="text-end">{status.outstanding} / {status.exhausted}</dd>
 				{#if status.latest}
 					{#each metrics as key}
-						<dt>{$i18n.t('retention.' + key)}</dt>
+						<dt>{retentionLabel($i18n, key)}</dt>
 						<dd class="text-end">{status.latest.report[key]}</dd>
 					{/each}
 				{/if}
 			</dl>
 			{#if status.latest}
 				{#each Object.entries(status.latest.report.skipped) as [reason, count]}
-					<p>{$i18n.t('retention.skipped')} · {reason} ({count})</p>
+					<p>{retentionLabel($i18n, 'skipped')} · {reason} ({count})</p>
 				{/each}
 			{/if}
 			{#each status.errors as errors}
 				<p class="text-red-600 dark:text-red-400">
-					{$i18n.t('retention.errors')} · {JSON.stringify(errors)}
+					{retentionLabel($i18n, 'errors')} · {JSON.stringify(errors)}
 				</p>
 			{/each}
 		</div>
@@ -250,7 +252,7 @@
 			on:click={() => {
 				historyOpen = !historyOpen;
 				if (historyOpen) changePage(1);
-			}}>{$i18n.t('retention.history')}</button
+			}}>{retentionLabel($i18n, 'history')}</button
 		>
 		{#if historyOpen}
 			{#each history as job}

@@ -24,18 +24,18 @@ destructive activation each require separate approval.
 
 The first scheduler initialization reads these environment defaults and saves a validated snapshot in the application database. Subsequent restarts use that row. Admin saves replace the row across all workers. The general configuration import, reset and export cannot silently turn on destructive retention. Back up the database to preserve this policy and its journal. An invalid initial environment setting prevents scheduling. Use the complete policy when sending PUT requests, since omitted properties take their built-in defaults.
 
-| Setting | Environment | Initial value |
-| --- | --- | --- |
-| enabled | DATA_RETENTION_ENABLED | true |
-| retention_days | DATA_RETENTION_DAYS | 30 |
-| cleanup_files | DATA_RETENTION_CLEANUP_FILES | true |
-| include_archived | DATA_RETENTION_INCLUDE_ARCHIVED | true |
-| protect_pinned | DATA_RETENTION_PROTECT_PINNED | true |
-| protect_knowledge | DATA_RETENTION_PROTECT_KNOWLEDGE | true |
-| dry_run | DATA_RETENTION_DRY_RUN | true |
-| schedule | DATA_RETENTION_SCHEDULE | 0 3 * * * |
-| timezone | DATA_RETENTION_TIMEZONE | Europe/Berlin |
-| catch_up | DATA_RETENTION_CATCH_UP | false |
+| Setting           | Environment                      | Initial value |
+| ----------------- | -------------------------------- | ------------- |
+| enabled           | DATA_RETENTION_ENABLED           | true          |
+| retention_days    | DATA_RETENTION_DAYS              | 30            |
+| cleanup_files     | DATA_RETENTION_CLEANUP_FILES     | true          |
+| include_archived  | DATA_RETENTION_INCLUDE_ARCHIVED  | true          |
+| protect_pinned    | DATA_RETENTION_PROTECT_PINNED    | true          |
+| protect_knowledge | DATA_RETENTION_PROTECT_KNOWLEDGE | true          |
+| dry_run           | DATA_RETENTION_DRY_RUN           | true          |
+| schedule          | DATA_RETENTION_SCHEDULE          | 0 3 \* \* \*  |
+| timezone          | DATA_RETENTION_TIMEZONE          | Europe/Berlin |
+| catch_up          | DATA_RETENTION_CATCH_UP          | false         |
 
 Use true or false. Days must be an integer from 1 through 36500. Presets cover
 7, 14, 30, 60, 90, 180 and 365 days. The daily cron subset accepts a minute
@@ -123,15 +123,15 @@ All routes use the prefix `/api/v1/admin/data-retention` and the normal administ
 session or bearer authentication. Write requests use JSON. Cross-site browser
 writes are rejected. Job endpoints return 202 and an ID. Poll status or the job endpoint.
 
-| Method | Route | Request or result |
-| --- | --- | --- |
-| GET | /config | Effective policy |
-| PUT | /config | Full policy and `confirm: true` when dry-run is false |
-| GET | /status | Last attempt, last successful non-preview run, next run, latest job, outstanding files, exhausted retries and recent errors |
-| POST | /preview | Empty JSON object. Always simulates |
-| POST | /run | `{"mode":"dry_run"}` or `{"mode":"cleanup","confirm":true}` |
-| GET | /history?page=1&limit=10 | Newest first, maximum 50 jobs per page |
-| GET | /jobs/{job_id} | One UUID-keyed job and its applied policy |
+| Method | Route                    | Request or result                                                                                                           |
+| ------ | ------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| GET    | /config                  | Effective policy                                                                                                            |
+| PUT    | /config                  | Full policy and `confirm: true` when dry-run is false                                                                       |
+| GET    | /status                  | Last attempt, last successful non-preview run, next run, latest job, outstanding files, exhausted retries and recent errors |
+| POST   | /preview                 | Empty JSON object. Always simulates                                                                                         |
+| POST   | /run                     | `{"mode":"dry_run"}` or `{"mode":"cleanup","confirm":true}`                                                                 |
+| GET    | /history?page=1&limit=10 | Newest first, maximum 50 jobs per page                                                                                      |
+| GET    | /jobs/{job_id}           | One UUID-keyed job and its applied policy                                                                                   |
 
 A 409 indicates an active job or missing destructive confirmation. A 429 means
 wait at least ten seconds between job starts. Invalid inputs return 422 and
