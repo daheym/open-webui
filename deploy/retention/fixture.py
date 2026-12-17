@@ -1,0 +1,62 @@
+"""Offline OpenAI-compatible test fixture. It never echoes, logs or stores prompts."""
+
+import json
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from uuid import uuid4
+
+MODEL = 'offline-test-model'
+ANSWER = 'Synthetic reply. No inference service was contacted.'
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send(self, value):
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.end_headers()
+        self.wfile.write(json.dumps(value).encode())
+
+    def do_GET(self):
+        if self.path == '/v1/models':
+            self.send({'object': 'list', 'data': [{'id': MODEL, 'object': 'model', 'created': 1, 'owned_by': 'local'}]})
+        else:
+            self.send_error(404)
+
+    def do_POST(self):
+        if self.path != '/v1/chat/completions':
+            return self.send_error(404)
+        length = int(self.headers.get('Content-Length', 0))
+        if not 0 < length <= 2**20:
+            return self.send_error(413)
+        try:
+            body = json.loads(self.rfile.read(length))
+        except ValueError:
+            return self.send_error(400)
+        if not isinstance(body, dict) or body.get('model') != MODEL:
+            return self.send_error(400)
+        base = {'id': 'chatcmpl-' + uuid4().hex, 'created': int(time.time()), 'model': MODEL}
+        if not body.get('stream'):
+            message = {'role': 'assistant', 'content': ANSWER}
+            return self.send(
+                {
+                    **base,
+                    'object': 'chat.completion',
+                    'choices': [{'index': 0, 'message': message, 'finish_reason': 'stop'}],
+                }
+            )
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/event-stream')
+        self.end_headers()
+        for delta in ({'role': 'assistant'}, {'content': 'Synthetic '}, {'content': ANSWER[10:]}, {}):
+            choice = {'index': 0, 'delta': delta, 'finish_reason': None if delta else 'stop'}
+            chunk = {**base, 'object': 'chat.completion.chunk', 'choices': [choice]}
+            self.wfile.write(('data: ' + json.dumps(chunk) + '\n\n').encode())
+            self.wfile.flush()
+        self.wfile.write(b'data: [DONE]\n\n')
+
+
+if __name__ == '__main__':
+    ThreadingHTTPServer(('0.0.0.0', 8000), Handler).serve_forever()

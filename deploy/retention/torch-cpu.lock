@@ -1,0 +1,10 @@
+# CPython 3.12, Linux aarch64 and x86_64 from the official PyTorch CPU index.
+torch==2.10.0+cpu \
+    --hash=sha256:179451716487f8cb09b56459667fa1f5c4c0946c1e75fbeae77cfc40a5768d87 \
+    --hash=sha256:ee40b8a4b4b2cf0670c6fd4f35a7ef23871af956fecb238fbf5da15a72650b1d
+torchvision==0.25.0+cpu \
+    --hash=sha256:727334e9a721cfc1ac296ce0bf9e69d9486821bfa5b1e75a8feb6f78041db481 \
+    --hash=sha256:c1be164e93c68b2dbf460fd58975377c892dbcf3358fb72941709c3857351bba
+torchaudio==2.10.0+cpu \
+    --hash=sha256:2ef1f8d0f0feba5a9364620925c864890b90abc98a65f35895256dd6aa1710be \
+    --hash=sha256:502b19a5bd0ef8fc97adf06c24146c5e2b94bc3c43b768174407c031cd21c3a5

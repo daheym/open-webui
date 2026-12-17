@@ -31,3 +31,9 @@ update:
 	$(DOCKER_COMPOSE) up --build -d
 	$(DOCKER_COMPOSE) start
 
+
+# Isolated fork. These targets never operate on the root Compose stack.
+FORK_TARGETS := check lint build test audit dev up lan stop logs status password initialize backup sync-check
+.PHONY: $(addprefix fork-,$(FORK_TARGETS))
+$(addprefix fork-,$(FORK_TARGETS)):
+	@python3 -Bu deploy/retention/manage.py $(@:fork-%=%)

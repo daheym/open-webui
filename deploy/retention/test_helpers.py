@@ -1,0 +1,134 @@
+"""Negative controls for release checks. No stack is started or changed."""
+
+import io
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+from diagnostics import compare, parse
+from release import HERE, RELEASE, migration_heads
+from stack import LABEL, Stack, marker, private_network
+
+
+class Diagnostics(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        (self.root / 'component.ts').write_text('one\none\ntwo\n')
+        self.report = (
+            '1 START "/app"\n2 ERROR "component.ts" 1:3 "mismatch"\n'
+            '3 COMPLETED 1 FILES 1 ERRORS 0 WARNINGS 1 FILES_WITH_PROBLEMS\n'
+        )
+
+    def test_line_shifts_only(self):
+        baseline = parse(self.root, self.report, 1)
+        compare(baseline, parse(self.root, self.report.replace('1:3', '2:3'), 1))
+        with self.assertRaises(ValueError), redirect_stdout(io.StringIO()):
+            compare(baseline, parse(self.root, self.report.replace('1:3', '3:3'), 1))
+
+    def test_new_and_duplicate_errors_fail(self):
+        original = parse(self.root, self.report, 1)
+        for changed in (original + original, parse(self.root, self.report.replace('mismatch', 'regression'), 1)):
+            with self.assertRaises(ValueError), redirect_stdout(io.StringIO()):
+                compare(original, changed)
+
+    def test_checker_crashes_and_incomplete_output_fail(self):
+        for log, code in [
+            ('', 0),
+            (self.report, 137),
+            (self.report, 0),
+            (self.report.split('3 COMPLETED')[0], 1),
+            (self.report.replace('1 ERRORS', '2 ERRORS'), 1),
+            (self.report.replace('1 FILES ', '0 FILES '), 1),
+        ]:
+            with self.assertRaises(ValueError):
+                parse(self.root, log, code)
+
+
+class Deployment(unittest.TestCase):
+    def test_one_migration_head(self):
+        self.assertEqual(migration_heads(), {RELEASE['FORK_HEAD']})
+
+    def test_unknown_volume_and_repeat_initialization_are_refused(self):
+        volume = 'synthetic'
+        with patch('stack.inspect', return_value={'Labels': {}}), self.assertRaises(RuntimeError):
+            marker(volume)
+        labels = {LABEL: volume, 'retention.fixture': '0' * 32}
+        with patch('stack.inspect', return_value={'Labels': labels}), self.assertRaises(RuntimeError):
+            from stack import create_volume
+
+            create_volume(volume)
+
+    def test_lan_requires_an_explicit_private_subnet(self):
+        for ip, subnet in [('0.0.0.0', '0.0.0.0/0'), ('192.0.2.1', '192.0.2.0/24'), ('10.0.1.1', '10.0.2.0/24')]:
+            with self.assertRaises((ValueError, RuntimeError)):
+                private_network(ip, subnet)
+
+    def test_loopback_and_lan_compose(self):
+        with patch.dict(os.environ, FORK_LAN_IP='10.1.2.3', FORK_LAN_CIDR='10.1.2.0/24', FORK_PORT='3001'):
+            for lan in (False, True):
+                stack = Stack('local:test', lan=lan)
+                config = json.loads(stack.compose('config', '--format', 'json', capture=True))
+                services = config['services']
+                ports = services['loopback']['ports']
+                self.assertEqual({p['host_ip'] for p in ports}, {'127.0.0.1', '10.1.2.3'} if lan else {'127.0.0.1'})
+                self.assertTrue(config['networks']['default']['internal'])
+                self.assertEqual(config['volumes']['data']['name'], stack.volume)
+                self.assertEqual(services['webui']['environment']['DATA_RETENTION_FORCE_DRY_RUN'], 'true')
+                for name in ('webui', 'fixture'):
+                    self.assertNotIn('ports', services[name])
+                    self.assertEqual(list(services[name]['networks']), ['default'])
+
+    def test_host_override_requires_an_image_and_preserves_service_settings(self):
+        base = b"""services:
+  open-webui:
+    image: example:old
+    depends_on: [inference]
+    ports: ['3000:8080']
+    volumes: ['example-data:/app/backend/data']
+    environment:
+      OPENAI_API_BASE_URL: http://inference:8000/v1
+  inference:
+    image: example:model
+volumes:
+  example-data: {}
+"""
+        args = [
+            'docker',
+            'compose',
+            '--env-file',
+            '/dev/null',
+            '-p',
+            'verify-config',
+            '-f',
+            '-',
+            '-f',
+            HERE / 'compose.host.yaml',
+            'config',
+            '--format',
+            'json',
+        ]
+        env = {k: v for k, v in os.environ.items() if not k.startswith(('COMPOSE_', 'FORK_'))}
+        missing = subprocess.run(args, input=base, capture_output=True, env=env)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn(b'FORK_IMAGE', missing.stderr)
+        env['FORK_IMAGE'] = 'example:tested'
+        config = json.loads(subprocess.check_output(args, input=base, env=env))
+        service = config['services']['open-webui']
+        self.assertEqual(service['image'], 'example:tested')
+        self.assertEqual(service['pull_policy'], 'never')
+        self.assertEqual(service['environment']['DATA_RETENTION_FORCE_DRY_RUN'], 'true')
+        self.assertEqual(service['environment']['OPENAI_API_BASE_URL'], 'http://inference:8000/v1')
+        self.assertIn('inference', service['depends_on'])
+        self.assertEqual(service['ports'][0]['published'], '3000')
+        self.assertEqual(service['volumes'][0]['target'], '/app/backend/data')
+
+
+if __name__ == '__main__':
+    unittest.main()

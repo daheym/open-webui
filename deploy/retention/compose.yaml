@@ -1,0 +1,94 @@
+# Used only by the fork helper. Keep the application and fixture on an internal network.
+services:
+  loopback:
+    labels:
+      io.openwebui.retention: synthetic
+    image: haproxy:3.2-alpine@sha256:eafff59d618230cbbfac285637a1d4e8320b44f36d5fafde41926e86b2bb126e
+    read_only: true
+    cap_drop: [ALL]
+    depends_on:
+      webui:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${FORK_PORT:-3001}:8080"
+    environment:
+      ALLOWED_NETWORK: "127.0.0.1/32"
+    configs:
+      - source: proxy
+        target: /usr/local/etc/haproxy/haproxy.cfg
+    networks: [default, local]
+  fixture:
+    labels:
+      io.openwebui.retention: synthetic
+    image: ${FORK_IMAGE:?use make fork-up}
+    pull_policy: never
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 192m
+    command: ["python", "-B", "/fixture.py"]
+    configs:
+      - source: model
+        target: /fixture.py
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/v1/models"]
+      interval: 3s
+      timeout: 3s
+      retries: 5
+  webui:
+    labels:
+      io.openwebui.retention: synthetic
+    image: ${FORK_IMAGE:?use make fork-up}
+    pull_policy: never
+    restart: "no"
+    cpus: 2
+    mem_limit: 6g
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      fixture:
+        condition: service_healthy
+    volumes:
+      - data:/app/backend/data
+      - cache:/app/backend/data/cache
+    environment:
+      RETENTION_TEST: synthetic
+      DATA_RETENTION_DRY_RUN: "true"
+      DATA_RETENTION_FORCE_DRY_RUN: "true"
+      DATA_RETENTION_ENABLED: "true"
+      WEBUI_AUTH: "true"
+      ENABLE_SIGNUP: "false"
+      WEBUI_SECRET_KEY_FILE: /app/backend/data/.webui_secret_key
+      WEBUI_URL: http://127.0.0.1:${FORK_PORT:-3001}
+      CORS_ALLOW_ORIGIN: http://127.0.0.1:${FORK_PORT:-3001}
+      OFFLINE_MODE: "true"
+      ENABLE_OPENAI_API: "true"
+      OPENAI_API_BASE_URL: http://fixture:8000/v1
+      OPENAI_API_KEY: synthetic
+      ENABLE_OLLAMA_API: "false"
+      STORAGE_PROVIDER: local
+      DATABASE_URL: sqlite:////app/backend/data/webui.db
+      ENABLE_DB_MIGRATIONS: "true"
+      VECTOR_DB: chroma
+      CHROMA_HTTP_HOST: ""
+      EMBEDDING_MODEL_TRUST_REMOTE_CODE: "false"
+      RERANKING_MODEL_TRUST_REMOTE_CODE: "false"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8080/ready"]
+      interval: 4s
+      timeout: 4s
+      retries: 12
+      start_period: 75s
+networks:
+  default:
+    internal: true
+  local: {}
+configs:
+  proxy:
+    file: ./haproxy.cfg
+  model:
+    file: ./fixture.py
+volumes:
+  cache: {}
+  data:
+    external: true
+    name: ${FORK_VOLUME:?use make fork-up}

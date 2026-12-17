@@ -1,0 +1,13 @@
+# Only for an approved host migration. Append to the existing host Compose file.
+services:
+  open-webui:
+    image: ${FORK_IMAGE:?select the verified local release image}
+    pull_policy: never
+    environment:
+      DATA_RETENTION_FORCE_DRY_RUN: "true"
+      DATA_RETENTION_DRY_RUN: "true"
+      DATA_RETENTION_ENABLED: "false"
+      EMBEDDING_MODEL_TRUST_REMOTE_CODE: "false"
+      RERANKING_MODEL_TRUST_REMOTE_CODE: "false"
+      EMBEDDING_MODEL_AUTO_UPDATE: "false"
+      RERANKING_MODEL_AUTO_UPDATE: "false"
