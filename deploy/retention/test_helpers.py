@@ -10,6 +10,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+from checks import image_findings
 from diagnostics import compare, parse
 from release import HERE, RELEASE, migration_heads
 from stack import LABEL, Stack, marker, private_network
@@ -50,6 +51,21 @@ class Diagnostics(unittest.TestCase):
         ]:
             with self.assertRaises(ValueError):
                 parse(self.root, log, code)
+
+    def test_scanner_matches_revision_and_includes_both_ecosystems(self):
+        labels = {'org.opencontainers.image.revision': 'fork', 'retention.source': 'source'}
+        report = {
+            'Metadata': {'ImageConfig': {'config': {'Labels': labels}}},
+            'Results': [{'Type': 'debian'}],
+        }
+        with self.assertRaises(RuntimeError):
+            image_findings(report, 'fork', 'source')
+        finding = {'Severity': 'CRITICAL', 'PkgName': 'example', 'InstalledVersion': '1', 'VulnerabilityID': 'CVE-test'}
+        report['Results'].append({'Type': 'python-pkg', 'Vulnerabilities': [finding]})
+        for revision, source in [('stale', 'source'), ('fork', 'different')]:
+            with self.assertRaises(RuntimeError):
+                image_findings(report, revision, source)
+        self.assertEqual(image_findings(report, 'fork', 'source')[0][:3], ('CRITICAL', 'python-pkg', 'example'))
 
 
 class Deployment(unittest.TestCase):

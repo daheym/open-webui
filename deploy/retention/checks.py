@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 from diagnostics import compare, parse
-from release import HERE, RELEASE, ROOT, archive, require, run
+from release import HERE, RELEASE, ROOT, archive, fingerprint, INPUTS, inspect, require, run
 
 REPORTS = ROOT / 'artifacts' / 'retention'
 DOCKER = ['docker', 'run', '--rm', '--init', '--cpus=3', '--memory=10g', '--pull=never']
@@ -155,6 +155,35 @@ def lint(ref, locks=True):
     print(f'Diagnostic reports saved in {REPORTS}', flush=True)
 
 
+def image_findings(report, revision, source):
+    labels = report['Metadata']['ImageConfig']['config']['Labels']
+    require(labels.get('org.opencontainers.image.revision') == revision, 'Scan is for another revision')
+    require(labels.get('retention.source') == source, 'Scan is for another source tree')
+    results = report['Results']
+    require({'python-pkg', 'debian'} <= {result['Type'] for result in results}, 'Missing OS or Python scan')
+    findings = []
+    for result in results:
+        vulns = result.get('Vulnerabilities') or []
+        critical = [v for v in vulns if v['Severity'] == 'CRITICAL']
+        print(result['Type'], len(critical), 'critical,', sum(v['Severity'] == 'HIGH' for v in vulns), 'high')
+        for item in critical:
+            print(item['PkgName'], item['InstalledVersion'], item['VulnerabilityID'])
+        for item in vulns:
+            if item['Severity'] in ('CRITICAL', 'HIGH'):
+                findings.append(
+                    (
+                        item['Severity'],
+                        result['Type'],
+                        item['PkgName'],
+                        item['InstalledVersion'],
+                        item['VulnerabilityID'],
+                        item.get('FixedVersion') or 'no fix listed',
+                        item.get('PrimaryURL', ''),
+                    )
+                )
+    return sorted(findings)
+
+
 def audit(ref, image):
     REPORTS.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory() as temp:
@@ -162,6 +191,9 @@ def audit(ref, image):
         extract(ref, tree)
         node = tooling('dependencies', tree)
         passed = True
+        summary = [f'Revision {ref}', f'Image {image} {inspect("image", image)["Id"]}']
+        review = REPORTS / 'review.txt'
+        review.write_text('\n'.join([*summary, 'Scan incomplete. Do not promote.']) + '\n')
         for name, options in [('npm', []), ('npm-production', ['--omit=dev'])]:
             with (REPORTS / f'{name}.json').open('wb') as stream:
                 status = subprocess.run(
@@ -169,8 +201,14 @@ def audit(ref, image):
                     stdout=stream,
                     timeout=240,
                 )
-            findings = json.loads((REPORTS / f'{name}.json').read_text())['metadata']['vulnerabilities']
+            report = json.loads((REPORTS / f'{name}.json').read_text())
+            findings = report['metadata']['vulnerabilities']
+            require(report['metadata']['dependencies']['total'] > 0, 'Empty npm audit')
             print(name, findings, flush=True)
+            summary.append(f'{name} {findings["critical"]} critical, {findings["high"]} high')
+            for package, issue in report['vulnerabilities'].items():
+                if issue['severity'] in ('critical', 'high'):
+                    summary.append(f'  {package} {issue["severity"]} {issue["range"]}')
             passed &= status.returncode == 0 and findings['critical'] == 0
 
         scanner = 'ghcr.io/aquasecurity/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'
@@ -217,13 +255,21 @@ def audit(ref, image):
                 stdout=stream,
                 timeout=600,
             )
-        results = json.loads((REPORTS / 'image.json').read_text())['Results']
-        require({'python-pkg', 'debian'} <= {result['Type'] for result in results}, 'Missing OS or Python scan')
-        for result in results:
-            vulns = result.get('Vulnerabilities') or []
-            critical = [v for v in vulns if v['Severity'] == 'CRITICAL']
-            print(result['Type'], len(critical), 'critical,', sum(v['Severity'] == 'HIGH' for v in vulns), 'high')
-            for item in critical:
-                print(item['PkgName'], item['InstalledVersion'], item['VulnerabilityID'])
-            passed &= not critical
-        require(passed, f'Critical findings block promotion. Review {REPORTS}')
+        report = json.loads((REPORTS / 'image.json').read_text())
+        rows = image_findings(report, ref, fingerprint(ref, INPUTS))
+        critical = sum(row[0] == 'CRITICAL' for row in rows)
+        passed &= not critical
+        summary.extend(
+            [
+                f'Trivy {report["CreatedAt"]} {critical} critical, {len(rows) - critical} high',
+                'No critical matches. Review high findings.'
+                if passed
+                else 'Promotion blocked. Review the raw reports.',
+                '',
+                'Severity | Ecosystem | Package | Installed | Advisory | Fixed in | Reference',
+                *(' | '.join(row) for row in rows),
+            ]
+        )
+        review.write_text('\n'.join(summary) + '\n')
+        print(f'Audit summary saved in {review}')
+        require(passed, f'Audit blocks promotion. Review {REPORTS}')
