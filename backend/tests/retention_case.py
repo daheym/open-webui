@@ -18,7 +18,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import httpx
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, text, update
 
 if __name__ != '__main__':
     raise RuntimeError('Run tests/test_retention.py in a fresh subprocess')
@@ -87,6 +87,272 @@ DAY = 86400
 
 def uid():
     return str(uuid4())
+
+
+class BatchTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.owner = uid()
+        self.chat = uid()
+        self.old = service.now() - 60 * DAY
+        self.files = []
+        async with Session.begin() as db:
+            state = await db.get(RetentionState, 1)
+            self.original = {c.name: getattr(state, c.name) for c in RetentionState.__table__.columns}
+            db.add(
+                User(
+                    id=self.owner,
+                    name='Batch',
+                    email=self.owner + '@example.org',
+                    created_at=self.old,
+                    updated_at=self.old,
+                    last_active_at=self.old,
+                    profile_image_url='/user.png',
+                )
+            )
+            db.add(Chat(id=self.chat, user_id=self.owner, created_at=self.old, updated_at=self.old, chat={}, meta={}))
+        await service.save(Policy(dry_run=False), True)
+
+    async def asyncTearDown(self):
+        async with Session.begin() as db:
+            for table, column in (
+                (ChatFile, ChatFile.user_id),
+                (ChatMessage, ChatMessage.user_id),
+                (SharedChat, SharedChat.user_id),
+                (Chat, Chat.user_id),
+                (File, File.user_id),
+                (RetentionFile, RetentionFile.owner),
+                (RetentionJob, RetentionJob.actor),
+                (User, User.id),
+            ):
+                await db.execute(delete(table).where(column == self.owner))
+            await db.execute(update(RetentionState).where(RetentionState.id == 1).values(**self.original))
+        await async_engine.dispose()
+
+    async def attach(self, count=1, indexed=False):
+        self.files = sorted((uid() for _ in range(count)), reverse=True)
+        async with Session.begin() as db:
+            for key in self.files:
+                meta = {'size': 42}
+                if indexed:
+                    meta['collection_name'] = 'file-' + key
+                db.add(
+                    File(
+                        id=key,
+                        user_id=self.owner,
+                        filename='fixture',
+                        path=str(Path(provider.UPLOAD_DIR) / key),
+                        created_at=self.old,
+                        updated_at=self.old,
+                        meta=meta,
+                        data={},
+                    )
+                )
+            await db.flush()
+            for key in self.files:
+                db.add(
+                    ChatFile(
+                        id=uid(),
+                        user_id=self.owner,
+                        chat_id=self.chat,
+                        file_id=key,
+                        created_at=self.old,
+                        updated_at=self.old,
+                    )
+                )
+
+    async def test_preview_selects_same_files_as_cleanup_at_limit(self):
+        await self.attach(service.MAX_FILES + 4)
+        now = service.now()
+        # One older retry must be first. The other two are still deferred or exhausted.
+        async with Session.begin() as db:
+            for key, due, attempts in [
+                (self.files[0], now - 60, 1),
+                (self.files[-1], now + 600, 1),
+                (self.files[-2], now - 60, service.MAX_ATTEMPTS),
+            ]:
+                db.add(
+                    RetentionFile(
+                        id=key,
+                        owner=self.owner,
+                        path=str(Path(provider.UPLOAD_DIR) / key),
+                        updated=self.old,
+                        indexed=0,
+                        stage='verify',
+                        attempts=attempts,
+                        retry_at=due,
+                    )
+                )
+        selected = {}
+        for mode in ('preview', 'cleanup'):
+            job = await service.claim(mode, self.owner, True)
+            with patch.object(service.Execution, 'process_file', new_callable=AsyncMock) as process:
+                await service.execute(job)
+                selected[mode] = [call.args[0] for call in process.await_args_list]
+            async with Session.begin() as db:
+                record = await db.get(RetentionJob, job.id)
+                self.assertEqual(record.report['errors'], {'retry_pending': 1, 'retry_exhausted': 1, 'file_limit': 1})
+                await db.execute(update(RetentionState).values(last_attempt=None))
+        self.assertEqual(selected['cleanup'], selected['preview'])
+        self.assertEqual(selected['preview'], [self.files[0], *sorted(self.files[1:-2])[: service.MAX_FILES - 1]])
+
+    async def test_providers_allow_other_writers(self):
+        await self.attach(indexed=True)
+        key = self.files[0]
+        calls = []
+
+        async def probe(label, result):
+            # A separate writer should be able to commit while a provider is awaited.
+            async with Session.begin() as db:
+                if db.bind.dialect.name == 'sqlite':
+                    await db.execute(text('PRAGMA busy_timeout=250'))
+                await db.execute(update(User).where(User.id == self.owner).values(name=label))
+            calls.append(label)
+            return result
+
+        async def active(*args):
+            return await probe('active', False)
+
+        async def read(item):
+            return await probe('read', ['chunk'])
+
+        async def remove(item, ids):
+            return await probe('vectors', len(ids))
+
+        async def unlink(item):
+            return await probe('storage', 42)
+
+        job = await service.claim('cleanup', self.owner, True)
+        with (
+            patch.object(service, 'has_active_runs', active),
+            patch.object(resources, 'vector_ids', read),
+            patch.object(resources, 'remove_vectors', remove),
+            patch.object(resources, 'remove_object', unlink),
+        ):
+            await service.Execution(job).run()
+        self.assertEqual(set(calls), {'active', 'read', 'vectors', 'storage'})
+        async with Session() as db:
+            self.assertIsNone(await db.get(RetentionFile, key))
+            self.assertIsNone(await db.get(File, key))
+
+    async def test_lost_lease_does_not_advance_external_cleanup(self):
+        await self.attach(indexed=True)
+        key = self.files[0]
+
+        async def lose_lease(item, ids):
+            async with Session.begin() as db:
+                await db.execute(update(RetentionState).values(active=uid()))
+            return len(ids)
+
+        job = await service.claim('cleanup', self.owner, True)
+        with (
+            patch.object(resources, 'vector_ids', AsyncMock(return_value=['chunk'])),
+            patch.object(resources, 'remove_vectors', lose_lease),
+            patch.object(resources, 'remove_object', AsyncMock()) as unlink,
+            self.assertRaises(service.Busy),
+        ):
+            await service.Execution(job).run()
+        unlink.assert_not_called()
+        async with Session() as db:
+            self.assertEqual((await db.get(RetentionFile, key)).stage, 'vectors')
+
+    async def test_failed_vector_validation_preserves_file_and_records_retry(self):
+        await self.attach(indexed=True)
+        job = await service.claim('cleanup', self.owner, True)
+        with patch.object(resources, 'vector_ids', AsyncMock(side_effect=resources.UnverifiedVectors)):
+            worker = service.Execution(job)
+            await worker.run()
+        self.assertEqual(worker.report.errors, {'vector_validation': 1})
+        async with Session() as db:
+            self.assertIsNotNone(await db.get(File, self.files[0]))
+            item = await db.get(RetentionFile, self.files[0])
+            self.assertEqual((item.attempts, item.stage), (1, 'verify'))
+            self.assertGreater(item.retry_at, job.started)
+
+    async def test_reference_created_during_vector_read_protects_upload(self):
+        await self.attach(indexed=True)
+        key = self.files[0]
+
+        async def read(item):
+            async with Session.begin() as db:
+                await db.execute(update(User).where(User.id == self.owner).values(profile_image_url='/files/' + key))
+            return ['chunk']
+
+        job = await service.claim('cleanup', self.owner, True)
+        with (
+            patch.object(resources, 'vector_ids', read),
+            patch.object(resources, 'remove_vectors', AsyncMock()) as remove,
+        ):
+            worker = service.Execution(job)
+            await worker.run()
+        remove.assert_not_called()
+        self.assertEqual(worker.report.shared, 1)
+        async with Session() as db:
+            self.assertIsNotNone(await db.get(File, key))
+
+    async def test_shared_folder_chat_pin_and_recent_completion(self):
+        async with Session.begin() as db:
+            await db.execute(update(Chat).where(Chat.id == self.chat).values(pinned=True, folder_id=uid()))
+        query = select(Chat.id).where(Chat.id == self.chat, *service.eligible(Policy(), service.now() - 30 * DAY))
+        async with Session.begin() as db:
+            self.assertIsNone(await db.scalar(query))
+            await db.execute(update(Chat).where(Chat.id == self.chat).values(pinned=False))
+            self.assertEqual(await db.scalar(query), self.chat)
+            db.add(
+                ChatMessage(
+                    id=uid(),
+                    chat_id=self.chat,
+                    user_id=self.owner,
+                    role='assistant',
+                    created_at=self.old,
+                    updated_at=service.now(),
+                    done=True,
+                )
+            )
+            await db.flush()
+            self.assertIsNone(await db.scalar(query))
+
+    async def test_resource_references_and_ordinary_chat_deletion(self):
+        from open_webui.models.artifacts import Artifact
+        from open_webui.models.canvases import Canvas
+        from open_webui.models.notes import Note
+
+        await self.attach()
+        key = self.files[0]
+        async with Session.begin() as db:
+            item = SimpleNamespace(id=key)
+            for model in (Note, Canvas, Artifact):
+                row = model(
+                    id=uid(),
+                    user_id=self.owner,
+                    title='Fixture',
+                    data={'reference': '/files/' + key},
+                    created_at=self.old,
+                    updated_at=self.old,
+                )
+                db.add(row)
+                await db.flush()
+                self.assertEqual(await resources.protected(db, item, {self.chat}), 'shared')
+                await db.delete(row)
+                await db.flush()
+            self.assertIsNone(await resources.protected(db, item, {self.chat}))
+            db.add(
+                SharedChat(
+                    id=uid(),
+                    chat_id=self.chat,
+                    user_id=self.owner,
+                    chat={},
+                    title='Fixture',
+                    created_at=self.old,
+                    updated_at=self.old,
+                )
+            )
+        self.assertTrue(await service.Chats.delete_chat_by_id(self.chat))
+        async with Session() as db:
+            self.assertIsNone(await db.get(Chat, self.chat))
+            self.assertIsNone(await db.scalar(select(SharedChat.id).where(SharedChat.chat_id == self.chat)))
+            self.assertIsNone(await db.scalar(select(ChatFile.id).where(ChatFile.chat_id == self.chat)))
+            self.assertIsNotNone(await db.get(File, key))
+            self.assertIsNone(await db.get(RetentionFile, key))
 
 
 class Tests(unittest.TestCase):
@@ -529,7 +795,6 @@ class Tests(unittest.TestCase):
         cfg = Config(OPEN_WEBUI_DIR / 'alembic.ini')
         cfg.set_main_option('script_location', str(OPEN_WEBUI_DIR / 'migrations'))
         from alembic.script import ScriptDirectory
-        from sqlalchemy import text
 
         def rows(query):
             with engine.connect() as conn:

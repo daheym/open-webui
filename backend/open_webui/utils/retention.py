@@ -197,9 +197,9 @@ class Execution:
         self.files = {}
 
     @asynccontextmanager
-    async def transaction(self):
+    async def transaction(self, *, read_only=False):
         async with AsyncSessionLocal.begin() as db:
-            if self.destructive:
+            if self.destructive and not read_only:
                 await lock(db, self.job.id)
             yield db
             await lock(db, self.job.id)
@@ -211,7 +211,7 @@ class Execution:
             )
 
     async def plan(self):
-        async with self.transaction() as db:
+        async with self.transaction(read_only=True) as db:
             count = select(func.count()).select_from(Chat)
             self.report.scanned = await db.scalar(count)
             old = count.where(*expired(self.cutoff))
@@ -235,13 +235,17 @@ class Execution:
 
     async def chats(self, ids):
         recipients = set()
+        # Redis can stall. Check runs together before acquiring a SQLite writer,
+        # then reselect chats and recent or unfinished messages under the lock.
+        active = await asyncio.gather(*(has_active_runs(self.redis, key) for key in ids))
+        idle = [key for key, running in zip(ids, active) if not running]
         async with self.transaction() as db:
             # Lock before the second eligibility check. Do not cascade into children.
             if self.destructive:
-                await db.execute(select(Chat.id).where(Chat.id.in_(ids)).order_by(Chat.id).with_for_update())
+                await db.execute(select(Chat.id).where(Chat.id.in_(idle)).order_by(Chat.id).with_for_update())
                 locked = await db.stream_scalars(
                     select(ChatMessage.id)
-                    .where(ChatMessage.chat_id.in_(ids))
+                    .where(ChatMessage.chat_id.in_(idle))
                     .with_for_update()
                     .execution_options(yield_per=500)
                 )
@@ -252,12 +256,9 @@ class Execution:
                 for c in await db.scalars(
                     select(Chat)
                     .options(load_only(Chat.id, Chat.user_id))
-                    .where(Chat.id.in_(ids), *eligible(self.policy, self.cutoff))
+                    .where(Chat.id.in_(idle), *eligible(self.policy, self.cutoff))
                 )
             }
-            for key in list(chats):
-                if await has_active_runs(self.redis, key):
-                    del chats[key]
             self.planned.update(chats)
             self.report.eligible_chats += len(chats)
             if len(chats) < len(ids):
@@ -296,10 +297,18 @@ class Execution:
                     self.report.knowledge += 1
             elif item.id not in self.files:
                 candidates[item.id] = item
-        self.files.update(candidates)
-        if self.destructive and candidates:
+        if candidates:
             existing = set(await db.scalars(select(RetentionFile.id).where(RetentionFile.id.in_(candidates.keys()))))
-            db.add_all([row for key, row in candidates.items() if key not in existing])
+            for key, item in candidates.items():
+                if key in existing:
+                    continue
+                # Previously queued work precedes new discoveries. Simulate the
+                # same due time in previews without overwriting deferred retries.
+                item.retry_at = self.job.started
+                if self.destructive:
+                    db.add(item)
+                else:
+                    self.files[key] = item
         await self.unverified_attachments(db, chats, linked)
 
     async def unverified_attachments(self, db, chats, linked):
@@ -331,17 +340,21 @@ class Execution:
             reason = await resources.protected(db, item, () if self.destructive else self.planned)
         return reason
 
-    async def inspect_vectors(self, item):
+    async def inspect_vectors(self, key):
+        # Read-only preflight. Never pass an unverified identifier to a provider.
+        async with AsyncSessionLocal() as db:
+            item = self.files.get(key) or await db.get(RetentionFile, key)
+            if not item or not item.indexed or item.stage == 'storage':
+                return [], None
+            reason = await self.protection(db, item, await db.get(File, key))
+            if reason:
+                return None, reason
         try:
-            ids = await resources.vector_ids(item) if item.stage != 'storage' else []
+            return await asyncio.wait_for(resources.vector_ids(item), LEASE // 3), None
         except resources.UnverifiedVectors:
-            self.report.count('unverified_vectors')
-            self.failure(item, 'vector_validation')
-            return
+            return None, 'vector_validation'
         except Exception:
-            self.failure(item, 'vector_read')
-            return
-        return ids
+            return None, 'vector_read'
 
     async def preserve(self, db, item, reason):
         self.report.count(reason)
@@ -353,23 +366,32 @@ class Execution:
             self.failure(item, 'protected_on_retry')
 
     async def process_file(self, key):
+        ids, issue = await self.inspect_vectors(key)
         async with self.transaction() as db:
-            item = await db.get(RetentionFile, key) or self.files.get(key)
+            # Preview-only candidates never serve as durable deletion intents.
+            item = (
+                await db.get(RetentionFile, key)
+                if self.destructive
+                else self.files.get(key) or await db.get(RetentionFile, key)
+            )
             if not item:
                 return
-            if item.attempts >= MAX_ATTEMPTS or item.retry_at > now():
+            if item.attempts >= MAX_ATTEMPTS or item.retry_at > self.job.started:
                 self.report.count('retry_exhausted' if item.attempts >= MAX_ATTEMPTS else 'retry_pending', error=True)
                 return
             if item.attempts:
                 self.report.retries += 1
+            if issue in ('vector_validation', 'vector_read'):
+                if issue == 'vector_validation':
+                    self.report.count('unverified_vectors')
+                self.failure(item, issue)
+                return
             stmt = select(File).where(File.id == key)
             file = await db.scalar(stmt.with_for_update() if self.destructive else stmt)
-            reason = await self.protection(db, item, file)
+            # Recheck the file and all references after any slow vector read.
+            reason = issue or await self.protection(db, item, file)
             if reason:
                 await self.preserve(db, item, reason)
-                return
-            ids = await self.inspect_vectors(item)
-            if ids is None:
                 return
             self.report.eligible_files += 1
             self.report.eligible_vectors += len(ids)
@@ -381,21 +403,35 @@ class Execution:
                 return
             if item.stage == 'verify':
                 # Logical removal and durable intent commit together before any
-                # external IO. New attachments cannot resolve a deleted file.
-                if item.indexed and await resources.protected(db, item):
-                    self.report.count('new_reference')
-                    await db.delete(item)
-                    return
+                # external deletion. New attachments cannot resolve a deleted file.
                 await db.delete(file)
                 item.stage = 'vectors' if item.indexed else 'storage'
-        await self.dispatch(key)
+        await self.dispatch(item)
 
-    async def dispatch(self, key):
-        for stage in ('vectors', 'storage'):
+    async def call_provider(self, item, operation):
+        try:
+            return await asyncio.wait_for(operation, LEASE // 3)
+        except Exception:
+            async with self.transaction() as db:
+                current = await db.get(RetentionFile, item.id)
+                if current and current.stage == item.stage:
+                    self.failure(current, item.stage)
+            return None
+
+    async def dispatch(self, item):
+        # Check the job token before and after each idempotent external effect.
+        # If interrupted between them the committed stage survives for a retry.
+        while item.stage in ('vectors', 'storage'):
+            stage = item.stage
+            key = item.id
+            if stage == 'vectors':
+                ids = await self.call_provider(item, resources.vector_ids(item))
+                if ids is None:
+                    return
             async with self.transaction() as db:
                 item = await db.get(RetentionFile, key)
                 if not item or item.stage != stage:
-                    continue
+                    return
                 if (
                     await db.get(File, key)
                     or await resources.protected(db, item)
@@ -403,17 +439,21 @@ class Execution:
                 ):
                     self.failure(item, 'protected_on_retry')
                     return
-                try:
-                    if stage == 'vectors':
-                        ids = await resources.vector_ids(item)
-                        self.report.deleted_vectors += await resources.remove_vectors(item, ids)
-                        item.stage = 'storage'
-                    else:
-                        self.report.reclaimed_bytes += await resources.remove_object(item)
-                        self.report.deleted_files += 1
-                        await db.delete(item)
-                except Exception:
-                    self.failure(item, stage)
+            operation = resources.remove_vectors(item, ids) if stage == 'vectors' else resources.remove_object(item)
+            removed = await self.call_provider(item, operation)
+            if removed is None:
+                return
+            async with self.transaction() as db:
+                item = await db.get(RetentionFile, key)
+                if not item or item.stage != stage:
+                    return
+                if stage == 'vectors':
+                    self.report.deleted_vectors += removed
+                    item.stage = 'storage'
+                else:
+                    self.report.reclaimed_bytes += removed
+                    self.report.deleted_files += 1
+                    await db.delete(item)
                     return
 
     def failure(self, item, category):
@@ -431,20 +471,23 @@ class Execution:
                 return
             await self.chats(ids[start : start + 20])
         if self.policy.cleanup_files:
-            async with self.transaction() as db:
-                keys = list(
-                    await db.scalars(
-                        select(RetentionFile.id)
-                        .where(RetentionFile.attempts < MAX_ATTEMPTS, RetentionFile.retry_at <= now())
-                        .order_by(RetentionFile.retry_at, RetentionFile.id)
-                        .limit(MAX_FILES + 1)
-                    )
+            async with self.transaction(read_only=True) as db:
+                due = dict(
+                    (
+                        await db.execute(
+                            select(RetentionFile.id, RetentionFile.retry_at)
+                            .where(RetentionFile.attempts < MAX_ATTEMPTS, RetentionFile.retry_at <= self.job.started)
+                            .order_by(RetentionFile.retry_at, RetentionFile.id)
+                            .limit(MAX_FILES + 1)
+                        )
+                    ).all()
                 )
                 if await db.scalar(select(RetentionFile.id).where(RetentionFile.attempts >= MAX_ATTEMPTS).limit(1)):
                     self.report.count('retry_exhausted', error=True)
-                if await db.scalar(select(RetentionFile.id).where(RetentionFile.retry_at > now()).limit(1)):
+                if await db.scalar(select(RetentionFile.id).where(RetentionFile.retry_at > self.job.started).limit(1)):
                     self.report.count('retry_pending', error=True)
-            keys = list(dict.fromkeys(keys + list(self.files)))
+            due.update({key: item.retry_at for key, item in self.files.items()})
+            keys = sorted(due, key=lambda key: (due[key], key))
             if len(keys) > MAX_FILES:
                 self.report.count('file_limit', error=True)
             for key in keys[:MAX_FILES]:
