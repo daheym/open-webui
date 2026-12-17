@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+from unittest.mock import patch
 
 import httpx
 from playwright.sync_api import expect, sync_playwright
@@ -134,13 +135,24 @@ def check_chat(browser, origin, password):
     page.add_locator_handler(page.get_by_role('button', name="Okay, Let's Go!"), lambda button: button.click())
     expect(page.locator('#model-selector-model-button')).to_contain_text(MODEL, timeout=30000)
     prompt = 'Synthetic browser check'
-    page.locator('#chat-input').fill(prompt)
-    page.locator('#chat-input').press('Enter')
-    expect(page.get_by_text(ANSWER, exact=True).first).to_be_visible(timeout=30000)
-    page.wait_for_url('**/c/*', timeout=15000)
-    page.reload(wait_until='domcontentloaded')
-    for text in (prompt, ANSWER):
-        expect(page.get_by_text(text, exact=True).first).to_be_visible(timeout=30000)
+    # Upstream #36624. Stream literal tags split across deltas, followed by a real block.
+    code = 'Quote `<think>` literally.\n\n```python\nlabel = "<think>"\n```'
+    with patch('retention_model.ANSWER', f'{code}\n\n<think>Example reasoning.</think>\n\n{ANSWER}'):
+        page.locator('#chat-input').fill(prompt)
+        page.locator('#chat-input').press('Enter')
+        expect(page.get_by_text(ANSWER, exact=True).first).to_be_visible(timeout=30000)
+        page.wait_for_url('**/c/*', timeout=15000)
+        page.reload(wait_until='domcontentloaded')
+        for text in (prompt, ANSWER):
+            expect(page.get_by_text(text, exact=True).first).to_be_visible(timeout=30000)
+    chat_id = page.url.split('/c/')[1].split('?')[0]
+    saved = page.request.get('/api/v1/chats/' + chat_id).json()['chat']['history']['messages']
+    assistant = next(m for m in saved.values() if m['role'] == 'assistant')
+    items = assistant['output']
+    assert [item['type'] for item in items] == ['message', 'reasoning', 'message'], items
+    assert items[0]['content'][0]['text'].strip() == code
+    assert items[1]['content'][0]['text'].strip() == 'Example reasoning.'
+    assert items[2]['content'][0]['text'].strip() == ANSWER
     assert not errors, errors[:2]
     page.close()
     print('Browser sign-in, model selection, streaming and saved chat reload passed.', flush=True)

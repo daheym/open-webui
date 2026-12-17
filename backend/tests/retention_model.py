@@ -50,7 +50,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', 'text/event-stream')
         self.end_headers()
-        for delta in ({'role': 'assistant'}, {'content': 'Synthetic '}, {'content': ANSWER[10:]}, {}):
+        parts = ({'content': ANSWER[i : i + 10]} for i in range(0, len(ANSWER), 10))
+        for delta in ({'role': 'assistant'}, *parts, {}):
             choice = {'index': 0, 'delta': delta, 'finish_reason': None if delta else 'stop'}
             chunk = {**base, 'object': 'chat.completion.chunk', 'choices': [choice]}
             self.wfile.write(('data: ' + json.dumps(chunk) + '\n\n').encode())

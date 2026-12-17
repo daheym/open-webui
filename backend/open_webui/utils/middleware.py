@@ -12,6 +12,7 @@ import re
 import sys
 import textwrap
 import time
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Optional
 from urllib.parse import unquote
@@ -150,6 +151,7 @@ from open_webui.utils.models import check_model_access
 from open_webui.utils.oauth import get_system_oauth_token
 from open_webui.utils.payload import apply_params_to_form_data, apply_system_prompt_to_body
 from open_webui.utils.plugin import load_function_module_by_id
+from open_webui.utils.reasoning_tags import MarkdownCode
 from open_webui.utils.response import (
     convert_responses_stream_to_chat_completions,
     get_response_delta_key,
@@ -4769,6 +4771,7 @@ async def streaming_chat_response_handler(response, ctx):
             filter_context = FilterContext()
             tag_scan_positions = {}
             tag_boundary_positions = {}
+            reasoning_code = defaultdict(MarkdownCode)
             response_stream_run_id = metadata.get('run_id') or metadata.get('message_id')
 
             def tag_output_handler(content_type, tags, output):
@@ -4877,7 +4880,16 @@ async def streaming_chat_response_handler(response, ctx):
                             search_start = min(search_start, open_tag_start)
 
                     for start_tag, end_tag in tags:
-                        match = re.compile(_start_tag_pattern(start_tag)).search(item_text, search_start)
+                        pattern = re.compile(_start_tag_pattern(start_tag))
+                        match = pattern.search(item_text, search_start)
+                        if match and tags is DEFAULT_REASONING_TAGS:
+                            # Matches wholly in the overlap were already checked. Each marker
+                            # advances independently, even if a delta contains several kinds.
+                            while match and (
+                                match.end() <= scanned_length
+                                or reasoning_code[start_tag].contains(item, item_text, match.start())
+                            ):
+                                match = pattern.search(item_text, match.end())
                         if match:
                             clear_scanned_length(item)
                             try:

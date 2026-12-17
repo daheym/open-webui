@@ -488,6 +488,30 @@ class CollaborationTests(unittest.IsolatedAsyncioTestCase):
 
 
 class Tests(unittest.TestCase):
+    def test_literal_reasoning_tags_in_streamed_markdown(self):
+        from open_webui.utils.reasoning_tags import MarkdownCode
+
+        code = MarkdownCode()
+        tag = '<think>'
+        for sample, expected in [
+            ('<think>', [False]),
+            ('Use `<think>` here. <think>', [True, False]),
+            ('``Nested ` <think>`` then <think>', [True, False]),
+            ('```<think>``` then <think>', [True, False]),
+            ('```python\nvalue = "<think>"\n```\n<think>', [True, False]),
+            ('  ~~~~\r\n~~~\r\n<think>\r\n~~~~~  \r\n<think>', [True, False]),
+            ('```\n```not a closing fence\n<think>\n```\n<think>', [True, False]),
+            (r'escaped \` <think>', [False]),
+            ('unclosed `\n\n<think>', [False]),
+        ]:
+            with self.subTest(sample=sample):
+                item = {}
+                found = []
+                for i in range(len(sample)):
+                    if sample.startswith(tag, i):
+                        found.append(code.contains(item, sample[: i + len(tag)], i))
+                self.assertEqual(found, expected)
+
     def test_retrieval_falls_back_to_user_question(self):
         from open_webui.utils import middleware
 

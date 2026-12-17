@@ -83,6 +83,15 @@ v0.14.1 branch keeps its existing authentication contract.
 | [#36545](https://github.com/open-webui/open-webui/pull/36545)                                                                 | Saving one sender's snapshot dropped a concurrent canvas edit. Merge real document updates and check both edits survive.                                      |
 | [#36594](https://github.com/open-webui/open-webui/pull/36594)                                                                 | A writer could choose sharing on a subfolder owned by someone else. Verify ordinary creation succeeds and the sharing override is denied.                     |
 
+The fork also carries a local fix for [#36624](https://github.com/open-webui/open-webui/issues/36624).
+A streamed answer quoting a reasoning marker in Markdown code could be saved
+partly as reasoning, hiding the rest of the answer after reload. The fix
+checks code spans and fenced blocks for default markers. It preserves
+explicit model settings and existing history. The browser test checks
+literal examples followed by genuine reasoning in one saved answer.
+Compare the next official parser against these cases and retire the local
+patch when they pass upstream.
+
 Keep inactive integrations out of the default profile. If using Entra SCIM,
 qualify [group membership preservation](https://github.com/open-webui/open-webui/pull/36560)
 before synchronization. Check [MCP OAuth](https://github.com/open-webui/open-webui/issues/36559)
