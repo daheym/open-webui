@@ -349,6 +349,35 @@ class BatchTests(unittest.IsolatedAsyncioTestCase):
         async with Session() as db:
             self.assertIsNotNone(await db.get(File, key))
 
+    async def test_unshare_all_revokes_links_without_snapshot_rows(self):
+        from open_webui.models.access_grants import AccessGrant
+        from open_webui.routers import chats
+
+        grant_id = uid()
+        try:
+            async with Session.begin() as db:
+                await db.execute(update(Chat).where(Chat.id == self.chat).values(share_id=uid()))
+                db.add(
+                    AccessGrant(
+                        id=grant_id,
+                        resource_type='shared_chat',
+                        resource_id=self.chat,
+                        principal_type='user',
+                        principal_id=uid(),
+                        permission='read',
+                        created_at=self.old,
+                    )
+                )
+            async with Session() as db:
+                with patch.object(chats, 'publish_event', new_callable=AsyncMock):
+                    self.assertTrue(await chats.unshare_all_chats(None, user=SimpleNamespace(id=self.owner), db=db))
+            async with Session() as db:
+                self.assertIsNone((await db.get(Chat, self.chat)).share_id)
+                self.assertIsNone(await db.get(AccessGrant, grant_id))
+        finally:
+            async with Session.begin() as db:
+                await db.execute(delete(AccessGrant).where(AccessGrant.id == grant_id))
+
     async def test_shared_folder_chat_pin_and_recent_completion(self):
         async with Session.begin() as db:
             await db.execute(update(Chat).where(Chat.id == self.chat).values(pinned=True, folder_id=uid()))
@@ -413,6 +442,49 @@ class BatchTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(await db.scalar(select(ChatFile.id).where(ChatFile.chat_id == self.chat)))
             self.assertIsNotNone(await db.get(File, key))
             self.assertIsNone(await db.get(RetentionFile, key))
+
+
+class CollaborationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_subfolder_writer_cannot_set_the_owners_sharing_mode(self):
+        from fastapi import HTTPException
+        from open_webui.routers import folders
+
+        parent = SimpleNamespace(id=uid(), user_id=uid())
+        actor = SimpleNamespace(id=uid(), role='user')
+        folder = SimpleNamespace(id=uid(), name='Child', parent_id=parent.id, user_id=parent.user_id)
+        with (
+            patch.object(folders, 'check_folders_permission', new_callable=AsyncMock),
+            patch.object(folders.Folders, 'get_folder_by_parent_id_and_user_id_and_name', return_value=None),
+            patch.object(folders.Folders, 'get_folder_by_id', return_value=parent),
+            patch.object(folders, '_has_folder_access', return_value=True),
+            patch.object(folders.Folders, 'insert_new_folder', return_value=folder) as insert,
+            patch.object(folders, 'publish_event', new_callable=AsyncMock),
+        ):
+            form = folders.FolderForm(name=folder.name, parent_id=parent.id)
+            self.assertEqual(await folders.create_folder(None, form, actor, None), folder)
+            form.data = {'share_mode': 'public'}
+            with self.assertRaises(HTTPException) as denied:
+                await folders.create_folder(None, form, actor, None)
+            self.assertEqual(denied.exception.status_code, 403)
+            self.assertEqual(insert.await_count, 1)
+
+    async def test_canvas_save_persists_both_edits(self):
+        import pycrdt
+        from open_webui.socket import main as socket
+
+        canvas = SimpleNamespace(id=uid(), data={})
+        nodes = {'first': {'text': 'first edit'}, 'second': {'text': 'second edit'}}
+        updates = [pycrdt.Doc({'nodes': pycrdt.Map({key: value})}).get_update() for key, value in nodes.items()]
+        with (
+            patch.object(socket, 'get_canvas_for_document', return_value=canvas),
+            patch.object(socket.YDOC_MANAGER, 'document_exists', return_value=True),
+            patch.object(socket.YDOC_MANAGER, 'get_updates', return_value=updates),
+            patch.object(socket.Canvases, 'update_canvas_by_id', new_callable=AsyncMock) as save,
+        ):
+            event = {'content': {'nodes': {'second': nodes['second']}}}
+            await socket.document_save_handler('canvas:' + canvas.id, event, {'id': uid()})
+            save.assert_awaited_once()
+            self.assertEqual(save.await_args.kwargs['data']['nodes'], nodes)
 
 
 class Tests(unittest.TestCase):
