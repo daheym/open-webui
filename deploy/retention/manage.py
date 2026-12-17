@@ -9,7 +9,20 @@ import time
 from pathlib import Path
 
 import checks
-from release import HERE, RELEASE, ROOT, build, require_local_engine, fetch_tag, git, preflight, require, run, snapshot
+from release import (
+    HERE,
+    RELEASE,
+    ROOT,
+    build,
+    require_local_engine,
+    fetch_tag,
+    git,
+    output,
+    preflight,
+    require,
+    run,
+    snapshot,
+)
 from stack import ISOLATED, Stack, digest, mount
 
 COMMANDS = (
@@ -49,12 +62,11 @@ def preview_merge():
 
 def backup(stack, token):
     require(token, 'No synthetic volume to back up')
-    require(not stack.compose('ps', '--status', 'running', '-q', capture=True).strip(), 'Run make fork-stop first')
+    require(not output('docker', 'ps', '-q', '--filter', 'volume=' + stack.volume), 'Run make fork-stop first')
     directory = ROOT / 'artifacts' / 'retention' / 'backups'
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = directory / f'{stack.volume}-{time.time_ns()}.tar'
-    with path.open('x+b') as tar:
-        path.chmod(0o600)
+    with tempfile.NamedTemporaryFile(dir=directory) as tar:
         run(
             *ISOLATED,
             *mount(stack.volume, True),
@@ -67,7 +79,37 @@ def backup(stack, token):
             '.',
             stdout=tar,
         )
-        path.with_suffix('.sha256').write_text(f'{digest(tar)}  {path.name}\n')
+        checksum = digest(tar)
+        # An anonymous volume, removed by --rm, lets SQLite replay WAL files in isolation.
+        run(
+            *ISOLATED,
+            '-i',
+            '--read-only',
+            '--mount',
+            'type=volume,target=/restore,volume-nocopy',
+            '-w',
+            '/restore',
+            RELEASE['UPSTREAM_IMAGE'],
+            'sh',
+            '-ec',
+            'tar -xf - && exec python -B -c "$1" "$2"',
+            'sh',
+            """
+import sqlite3, sys
+from pathlib import Path
+assert Path('.retention-fixture').read_text() == sys.argv[1]
+for name in ['.webui_secret_key', '.test-password', 'webui.db']:
+    assert Path(name).stat().st_size
+with sqlite3.connect('file:webui.db?mode=rw', uri=True) as db:
+    assert db.execute('pragma integrity_check').fetchall() == [('ok',)]
+    head, = db.execute('select version_num from alembic_version').fetchall()
+    print('Restored and verified the test database at migration', head[0])
+""",
+            token,
+            stdin=tar,
+        )
+        os.link(tar.name, path)
+        path.with_suffix('.sha256').write_text(f'{checksum}  {path.name}\n')
     print(f'Synthetic volume backup saved to {path}. Keep it private.')
 
 
