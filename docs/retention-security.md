@@ -27,7 +27,7 @@ runtime, external services or every library bundled inside binary wheels.
 | Python critical matches         |                5 |              2 |
 | Python high matches             |               20 |              2 |
 | Debian critical matches         |                4 |              4 |
-| Debian high matches             |              135 |            135 |
+| Debian high matches             |              135 |            133 |
 | Production npm critical matches |                2 |              0 |
 
 The two images were scanned with the same Trivy database. Counts represent
@@ -54,6 +54,7 @@ controls would need a separate migration and validation.
 
 - The application maintainer backported the upstream [JWT and OAuth fixes](https://github.com/open-webui/open-webui/pull/36590) and [sentence-transformers update](https://github.com/open-webui/open-webui/pull/36591). These address critical matches in [PyJWT](https://github.com/advisories/GHSA-ffc3-869f-jxw9), [Authlib](https://github.com/advisories/GHSA-6v38-4h7w-rj9h) and [sentence-transformers](https://github.com/advisories/GHSA-jhr6-gm9c-rqjv).
 - The additional Python locks update cryptography, filelock, fsspec, datasets, PyArrow and transformers. The CPU build checks package compatibility and native imports, pairs torch and torchaudio 2.10.0 with torchvision 0.25.0, disables automatic embedding model updates and uses hash-verified wheels. Older Raspberry Pi CPUs need separate qualification.
+- The image applies the [Debian shadow update](https://security-tracker.debian.org/tracker/CVE-2026-150246) for `passwd` and `login.defs`. The Dockerfile checks the SHA-256 values from the signed Debian security package lists and installs the packages offline. Remove the extra stages once both supported base architectures include the fix. Recheck the distribution and the pins on each release.
 - The frontend maintainer updated Vite, Vitest, cross-spawn, DOMPurify and SheetJS. The production npm graph retains one high match in [SvelteKit remote functions](https://github.com/advisories/GHSA-3r8g-jcqq-3p5j). This project builds a static frontend with the experimental remote functions flag off. Revisit when changing adapters or moving to the next major version.
 - The full npm graph has three high matches including Cypress and [extract-zip](https://github.com/advisories/GHSA-jmr9-qjv8-65gv). The Docker build skips Cypress binary installation. The isolated browser suite uses Chromium and Playwright. Keep untrusted archives out of developer tools and follow the [second extraction advisory](https://github.com/advisories/GHSA-7pqw-9j4j-h8q3).
 - The image maintainer must assess the Debian high matches listed individually in `review.txt`. Prioritize packages handling user files, media, network traffic, SQLite and authentication. Track the [Debian security tracker](https://security-tracker.debian.org/tracker/) and rebuild using the next reviewed official digest. A new base requires another full test and scan.

@@ -67,6 +67,14 @@ rehearsal preserved the lockfiles and one migration head. All 21 backend
 cases passed on each database in the temporary tree. Re-evaluate the newer
 official pins on the actual release.
 
+A second rehearsal at
+[`985befa77`](https://github.com/open-webui/open-webui/commit/985befa77d657a1819c597ffbf0d9121e43bd8ab)
+also touched `ShareChatModal.svelte`. That snapshot uses cookies for browser
+sessions. When this lands in a release, use its session helper in the
+retention client. Test sign-in through the browser, keep the same origin
+across restarts and check native bearer authentication separately. The
+v0.14.1 branch keeps its existing authentication contract.
+
 | Patch                                                                                                                         | Local reason and check                                                                                                                                        |
 | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [#36590](https://github.com/open-webui/open-webui/pull/36590) · [#36591](https://github.com/open-webui/open-webui/pull/36591) | Update JWT, OAuth and sentence-transformer dependencies. Check login, dependency locks and offline embeddings. Separately qualify any real identity provider. |
@@ -78,6 +86,7 @@ official pins on the actual release.
 Keep inactive integrations out of the default profile. If using Entra SCIM,
 qualify [group membership preservation](https://github.com/open-webui/open-webui/pull/36560)
 before synchronization. Check [MCP OAuth](https://github.com/open-webui/open-webui/issues/36559)
+and [its upstream fix](https://github.com/open-webui/open-webui/pull/36607)
 against the registered issuer. Keep issuer validation enabled. For external
 vector stores, check [read-only permissions](https://github.com/open-webui/open-webui/pull/36537)
 with a second account. Revisit [pinning performance](https://github.com/open-webui/open-webui/pull/36568),

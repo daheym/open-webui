@@ -42,6 +42,18 @@ RUN --network=none npm run crypto:verify && \
     APP_BUILD_HASH="${FRONTEND_HASH}" npm_package_version="$(node -p 'require("./package.json").version')" \
     node --max-old-space-size=12288 node_modules/vite/bin/vite.js build
 
+# Debian DSA-6714-1. Hashes from the signed trixie-security package lists.
+# Remove these stages when both official base architectures contain the fix.
+FROM scratch AS shadow-arm64
+ADD --checksum=sha256:d3155608228bd2a3d671cab10854cf2e0ad610695098dab78724cf794499af97 \
+    https://snapshot.debian.org/archive/debian-security/20261217T170000Z/pool/updates/main/s/shadow/passwd_4.17.5-0+deb13u1_arm64.deb /passwd.deb
+FROM scratch AS shadow-amd64
+ADD --checksum=sha256:35deae8ce611c865bc9fc88120d9e4eaa93e001324a1db8403adfec280ce693b \
+    https://snapshot.debian.org/archive/debian-security/20261217T170000Z/pool/updates/main/s/shadow/passwd_4.17.5-0+deb13u1_amd64.deb /passwd.deb
+FROM shadow-${TARGETARCH} AS shadow
+ADD --checksum=sha256:3fb067d6e9491eb88024ed12f2356394c1ae60e6da50291830ec9bccb28bd798 \
+    https://snapshot.debian.org/archive/debian-security/20261217T170000Z/pool/updates/main/s/shadow/login.defs_4.17.5-0+deb13u1_all.deb /login.defs.deb
+
 FROM upstream AS runtime
 WORKDIR /app/backend
 COPY backend/requirements*.lock backend/requirements*.txt backend/requirements-licenses.json ./
@@ -54,6 +66,10 @@ RUN --mount=from=uv,source=/uv,target=/bin/uv --mount=type=cache,target=/root/.c
     uv pip install --system --link-mode=copy --no-deps --require-hashes --index-url https://download.pytorch.org/whl/cpu -r /tmp/torch-cpu.lock && \
     pip check && python -c "import torch, torchaudio, torchvision, sentence_transformers, pyarrow; from datasets import load_dataset; from transformers import pipeline; print(torch.ones(3).sum())" && \
     rm -r /app/build /app/backend/open_webui
+RUN --mount=from=shadow,target=/tmp/shadow --network=none \
+    dpkg -Gi /tmp/shadow/*.deb && \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge 1:4.17.5-0+deb13u1 && \
+    dpkg --compare-versions "$(dpkg-query -W -f='${Version}' login.defs)" ge 1:4.17.5-0+deb13u1
 ENV DATA_RETENTION_DRY_RUN=true DATA_RETENTION_FORCE_DRY_RUN=true \
     EMBEDDING_MODEL_TRUST_REMOTE_CODE=false RERANKING_MODEL_TRUST_REMOTE_CODE=false \
     EMBEDDING_MODEL_AUTO_UPDATE=false RERANKING_MODEL_AUTO_UPDATE=false
