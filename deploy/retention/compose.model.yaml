@@ -16,6 +16,7 @@ services:
     secrets: [model_key]
     environment:
       ENABLE_PERSISTENT_CONFIG: "false"
+      RETENTION_EXTERNAL_MODEL: "true"
     command:
       - bash
       - -ec

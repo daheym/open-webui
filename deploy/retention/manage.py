@@ -36,6 +36,7 @@ COMMANDS = (
     'lan',
     'model',
     'ui',
+    'smoke',
     'stop',
     'logs',
     'status',
@@ -179,11 +180,14 @@ def main():
         return preview_merge()
 
     local = Stack('open-webui-retention:unselected', lan=action == 'lan', model=action == 'model')
-    if action in ('status', 'logs', 'stop', 'password', 'backup'):
+    if action in ('status', 'logs', 'stop', 'password', 'backup', 'smoke'):
         require_local_engine()
         token = local.check(ports=False)
         if action == 'backup':
             return backup(local, token)
+        if action == 'smoke':
+            require(token, 'Run make fork-up first')
+            return local.script('smoke.py', os.getenv('FORK_MODEL_ID', ''))
         if action == 'password':
             require(token, 'Missing synthetic volume')
             local.compose('exec', '-T', 'webui', 'cat', '/app/backend/data/.test-password')
