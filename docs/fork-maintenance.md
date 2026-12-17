@@ -108,20 +108,21 @@ git remote set-url --push upstream DISABLED
 git config remote.upstream.tagOpt --no-tags
 ```
 
-Choose the next published stable tag. This example previews the current one.
+Discover and preview the newest numeric release tag. Confirm that GitHub has
+published the release and the matching container images before integrating it.
 
 ```bash
 git switch fork/stable
 git status --short --branch
-VERSION=v0.14.1
-make fork-sync-check VERSION="$VERSION"
+make fork-sync-check
 ```
 
+To select a specific tag, run `make fork-sync-check VERSION=v0.14.1`.
 The preview fetches the tag from the official repository. It lists overlapping
 paths and migrations, simulates a merge of committed HEAD and checks the
 prospective Alembic graph. It leaves local source files and the branch
 unchanged. For a new tag, use a short-lived integration branch with a clean
-checkout. Resolve conflicts and any split heads on that branch.
+checkout. Set `VERSION` to the reviewed tag. Resolve conflicts and any split heads on that branch.
 
 ```bash
 git switch -c "sync/$VERSION"
@@ -151,7 +152,8 @@ Destructive-path tests run only on disposable fixtures. The isolated suite
 covers SQLite and PostgreSQL on a private Unix socket, local files, Moto S3,
 in-memory Qdrant, protection rules, retries, expired workers and a preview
 with 501 chats and 101 attachments during concurrent writes. Chromium tests
-the admin policy and worker coordination. An offline MiniLM and embedded
+the admin policy, worker coordination, browser sign-in, model selection,
+streaming and saved chat reload. An offline MiniLM and embedded
 Chroma test verifies that deleting a per-file vector leaves an identical ID
 in a knowledge collection intact.
 

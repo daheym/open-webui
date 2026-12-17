@@ -17,6 +17,7 @@ from release import (
     require_local_engine,
     fetch_tag,
     git,
+    latest_tag,
     migration_heads,
     output,
     preflight,
@@ -49,7 +50,8 @@ COMMANDS = (
 
 
 def preview_merge():
-    tag = os.getenv('VERSION', RELEASE['UPSTREAM_TAG'])
+    tag = os.getenv('VERSION') or latest_tag()
+    print(f'Pinned {RELEASE["UPSTREAM_TAG"]}. Checking official tag {tag} against committed HEAD.')
     sha = fetch_tag(tag)
     ref = RELEASE['UPSTREAM_COMMIT']
     changed = set(git('diff', '--name-only', ref, sha).splitlines())

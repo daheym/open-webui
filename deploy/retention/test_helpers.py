@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from checks import image_findings
 from diagnostics import compare, parse
-from release import HERE, RELEASE, migration_heads
+from release import HERE, RELEASE, latest_tag, migration_heads
 from stack import LABEL, Stack, marker, private_network
 
 
@@ -69,6 +69,13 @@ class Diagnostics(unittest.TestCase):
 
 
 class Deployment(unittest.TestCase):
+    def test_numeric_tag_order_and_exclusion_of_preview_builds(self):
+        names = ['v0.9.9', 'v0.14.2', 'v0.14.11', 'v0.14.9', 'v1.0.0-rc.1', 'v0.15.0-dev', 'v0.16.0-slim']
+        with patch('release.git', return_value='\n'.join(f'hash\trefs/tags/{name}' for name in names)):
+            self.assertEqual(latest_tag(), 'v0.14.11')
+        with patch('release.git', return_value='hash\trefs/tags/v2.0.0-rc.3'), self.assertRaises(RuntimeError):
+            latest_tag()
+
     def test_one_migration_head(self):
         self.assertEqual(migration_heads(), {RELEASE['FORK_HEAD']})
         self.assertEqual(migration_heads(RELEASE['UPSTREAM_COMMIT']), {RELEASE['UPSTREAM_HEAD']})
@@ -76,9 +83,15 @@ class Deployment(unittest.TestCase):
     def test_release_preview_detects_diverging_migrations(self):
         from manage import preview_merge
 
+        revisions = [
+            b"revision = 'base'\ndown_revision = None",
+            b"revision = 'retention'\ndown_revision = 'base'",
+            b"revision = 'official'\ndown_revision = 'base'",
+        ]
         with (
+            patch('manage.latest_tag', return_value=RELEASE['UPSTREAM_TAG']),
             patch('manage.fetch_tag', return_value=RELEASE['UPSTREAM_COMMIT']),
-            patch('manage.migration_heads', return_value={'retention', 'official'}),
+            patch('release.migration_sources', return_value=revisions),
             redirect_stdout(io.StringIO()),
             self.assertRaisesRegex(RuntimeError, 'merge migration'),
         ):

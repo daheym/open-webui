@@ -45,18 +45,18 @@ the root Compose project or read its `.env`.
 
 ## Everyday development
 
-| Command                                | Use                                                                                                                                                                                   |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `make fork-status` / `make fork-logs`  | Show the local containers or the last 80 log lines per service. Logs may contain private content.                                                                                     |
-| `make fork-stop`                       | Stop only `open-webui-retention-dev`. Keep its volumes.                                                                                                                               |
-| `make fork-up`                         | Start or return to the committed loopback build and offline model.                                                                                                                    |
-| `make fork-dev`                        | Build and start with edits to tracked sources. Stage new application files explicitly. The helper uses a temporary Git index and leaves the real one alone.                           |
-| `make fork-ui`                         | With the backend running, use Vite at http://127.0.0.1:5173. Changes under `src` reload from a read-only mount. Stop it with Ctrl+C. Restart it for configuration or package changes. |
-| `make fork-build`                      | Build the committed application without starting any services. Record the printed tag, image ID and source fingerprint.                                                               |
-| `make fork-lint`                       | Check dependency locks and notices, formatting, localization, Ruff, Vitest and the difference from upstream Svelte diagnostics.                                                       |
-| `make fork-test`                       | Run the isolated integration and browser suites and both upgrade and rollback rehearsals. This can run while the development stack is up.                                             |
-| `make fork-audit`                      | Scan the locked npm graph and the application image. A failed gate blocks promotion. Review `artifacts/retention/review.txt` and the JSON reports.                                    |
-| `make fork-sync-check VERSION=v0.14.1` | Fetch an official stable tag and preview its Git merge and migration heads, leaving the branch and checkout alone.                                                                    |
+| Command                               | Use                                                                                                                                                                                   |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make fork-status` / `make fork-logs` | Show the local containers or the last 80 log lines per service. Logs may contain private content.                                                                                     |
+| `make fork-stop`                      | Stop only `open-webui-retention-dev`. Keep its volumes.                                                                                                                               |
+| `make fork-up`                        | Start or return to the committed loopback build and offline model.                                                                                                                    |
+| `make fork-dev`                       | Build and start with edits to tracked sources. Stage new application files explicitly. The helper uses a temporary Git index and leaves the real one alone.                           |
+| `make fork-ui`                        | With the backend running, use Vite at http://127.0.0.1:5173. Changes under `src` reload from a read-only mount. Stop it with Ctrl+C. Restart it for configuration or package changes. |
+| `make fork-build`                     | Build the committed application without starting any services. Record the printed tag, image ID and source fingerprint.                                                               |
+| `make fork-lint`                      | Check dependency locks and notices, formatting, localization, Ruff, Vitest and the difference from upstream Svelte diagnostics.                                                       |
+| `make fork-test`                      | Run the isolated integration and browser suites and both upgrade and rollback rehearsals. This can run while the development stack is up.                                             |
+| `make fork-audit`                     | Scan the locked npm graph and the application image. A failed gate blocks promotion. Review `artifacts/retention/review.txt` and the JSON reports.                                    |
+| `make fork-sync-check`                | Find the newest stable tag and preview the Git merge and migration heads. Set `VERSION=v0.14.1` for a specific tag.                                                                   |
 
 Use the `fork-` commands in this guide. Plain `make`, `make install` and the
 root Compose files use the inherited upstream deployment and may start other

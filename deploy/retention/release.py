@@ -117,6 +117,13 @@ def official(which='UPSTREAM'):
     return image
 
 
+def latest_tag():
+    refs = git('ls-remote', '--tags', '--refs', UPSTREAM, 'refs/tags/v*')
+    versions = re.findall(r'\trefs/tags/(v[0-9]+\.[0-9]+\.[0-9]+)$', refs, re.MULTILINE)
+    require(versions, 'No stable upstream tags found')
+    return max(versions, key=lambda version: tuple(map(int, version[1:].split('.'))))
+
+
 def fetch_tag(tag):
     require(re.fullmatch(r'v\d+\.\d+\.\d+', tag), 'Use a stable official tag such as v0.14.1')
     ref = 'refs/tags/' + tag

@@ -27,10 +27,11 @@ runtime, external services or every library bundled inside binary wheels.
 | Python critical matches         |                5 |              2 |
 | Python high matches             |               20 |              2 |
 | Debian critical matches         |                4 |              4 |
-| Debian high matches             |              133 |            133 |
+| Debian high matches             |              135 |            135 |
 | Production npm critical matches |                2 |              0 |
 
-Counts represent package and advisory pairs in Trivy and affected packages in
+The two images were scanned with the same Trivy database. Counts represent
+package and advisory pairs in Trivy and affected packages in
 npm. The npm production graph includes browser build tools that are absent
 from the serving container.
 
