@@ -48,7 +48,8 @@ COPY backend/requirements*.lock backend/requirements*.txt backend/requirements-l
 COPY deploy/retention/torch-cpu.lock /tmp/
 # The upstream image pairs an incompatible torchaudio with torch on ARM64.
 # Use matching CPU wheels on the target host and exercise the native libraries.
-RUN --mount=from=uv,source=/uv,target=/bin/uv --mount=type=cache,target=/root/.cache/uv \
+# Let BuildKit serialize cache access even when a large wheel exceeds uv's lock timeout.
+RUN --mount=from=uv,source=/uv,target=/bin/uv --mount=type=cache,target=/root/.cache/uv,sharing=locked \
     uv pip install --system --link-mode=copy --no-deps --require-hashes -r requirements.lock && \
     uv pip install --system --link-mode=copy --no-deps --require-hashes --index-url https://download.pytorch.org/whl/cpu -r /tmp/torch-cpu.lock && \
     pip check && python -c "import torch, torchaudio, torchvision, sentence_transformers, pyarrow; from datasets import load_dataset; from transformers import pipeline; print(torch.ones(3).sum())" && \
