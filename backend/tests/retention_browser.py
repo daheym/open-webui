@@ -10,10 +10,13 @@ import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from http.server import ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
 
 import httpx
 from playwright.sync_api import expect, sync_playwright
+from retention_model import ANSWER, MODEL, Handler
 
 BACKEND = Path(__file__).resolve().parents[1]
 BUILD = BACKEND.parent / 'build'
@@ -21,7 +24,19 @@ API = '/api/v1/admin/data-retention'
 
 
 @contextmanager
-def isolated_server(root):
+def local_model():
+    with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            yield f'http://127.0.0.1:{server.server_port}/v1'
+        finally:
+            server.shutdown()
+            worker.join(timeout=5)
+
+
+@contextmanager
+def isolated_server(root, model_url):
     # Pass a bound socket directly to uvicorn to avoid selecting another app's port.
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
@@ -29,7 +44,7 @@ def isolated_server(root):
         env = {
             k: v
             for k, v in os.environ.items()
-            if not k.startswith(('DATABASE_', 'DATA_RETENTION_', 'WEBUI_', 'REDIS_'))
+            if not k.startswith(('DATABASE_', 'DATA_RETENTION_', 'WEBUI_', 'REDIS_', 'OPENAI_', 'OLLAMA_', 'CHROMA_'))
         }
         env.update(
             DATA_DIR=str(root),
@@ -37,6 +52,12 @@ def isolated_server(root):
             FRONTEND_BUILD_DIR=str(BUILD),
             DATABASE_URL='sqlite:///' + str(root / 'test.db'),
             WEBUI_SECRET_KEY=secrets.token_hex(32),
+            WEBUI_URL=url,
+            ENABLE_OPENAI_API='true',
+            OPENAI_API_BASE_URL=model_url,
+            OPENAI_API_KEY='synthetic',
+            ENABLE_OLLAMA_API='false',
+            VECTOR_DB='chroma',
             OFFLINE_MODE='true',
             USE_SLIM_DOCKER='true',
             STORAGE_PROVIDER='local',
@@ -69,8 +90,8 @@ def isolated_server(root):
             proc.wait(timeout=45)
 
 
-def check_replica_claim(root, origin, password):
-    with isolated_server(root) as replica:
+def check_replica_claim(root, origin, password, model_url):
+    with isolated_server(root, model_url) as replica:
 
         def execute(url):
             with httpx.Client(base_url=url, trust_env=False, timeout=20) as client:
@@ -96,13 +117,42 @@ def check_replica_claim(root, origin, password):
             assert history[0]['status'] == 'COMPLETED'
 
 
+def check_chat(browser, origin, password):
+    page = browser.new_page(base_url=origin, locale='en-US')
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.route(
+        '**/*',
+        lambda route: (
+            route.continue_() if route.request.url.startswith((origin + '/', 'blob:', 'data:')) else route.abort()
+        ),
+    )
+    page.goto('/auth?lang=en-US', wait_until='domcontentloaded')
+    page.locator('#email').fill('test@example.org')
+    page.locator('#password').fill(password)
+    page.locator('#password').press('Enter')
+    page.add_locator_handler(page.get_by_role('button', name="Okay, Let's Go!"), lambda button: button.click())
+    expect(page.locator('#model-selector-model-button')).to_contain_text(MODEL, timeout=30000)
+    prompt = 'Synthetic browser check'
+    page.locator('#chat-input').fill(prompt)
+    page.locator('#chat-input').press('Enter')
+    expect(page.get_by_text(ANSWER, exact=True).first).to_be_visible(timeout=30000)
+    page.wait_for_url('**/c/*', timeout=15000)
+    page.reload(wait_until='domcontentloaded')
+    for text in (prompt, ANSWER):
+        expect(page.get_by_text(text, exact=True).first).to_be_visible(timeout=30000)
+    assert not errors, errors[:2]
+    page.close()
+    print('Browser sign-in, model selection, streaming and saved chat reload passed.', flush=True)
+
+
 def run():
     if not (BUILD / 'index.html').exists():
         raise RuntimeError('Build the UI before running the browser test')
-    with tempfile.TemporaryDirectory() as temp, sync_playwright() as pw:
+    with tempfile.TemporaryDirectory() as temp, local_model() as model_url, sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=shutil.which('chromium'))
         root = Path(temp)
-        with isolated_server(root) as origin:
+        with isolated_server(root, model_url) as origin:
             page = browser.new_page(base_url=origin, locale='en-US', color_scheme='dark')
             password = secrets.token_urlsafe(24) + 'A!4'
             signup = page.request.post(
@@ -137,13 +187,13 @@ def run():
             expect(page.get_by_text('Confirm permanent deletion')).to_be_visible()
             button('Cancel').click()
             assert len(page.request.get(API + '/history').json()) == 1
-            check_replica_claim(root, origin, password)
+            check_replica_claim(root, origin, password, model_url)
             # Restore test mode before checking the persisted configuration on restart.
             page.get_by_role('switch', name='Dry-run mode').click()
             with page.expect_response('**' + API + '/config'):
                 button('Save').click()
             page.close()
-        with isolated_server(root) as origin:
+        with isolated_server(root, model_url) as origin:
             context = browser.new_context(base_url=origin)
             result = context.request.post(
                 '/api/v1/auths/signin', data={'email': 'test@example.org', 'password': password}
@@ -151,6 +201,8 @@ def run():
             assert result.ok
             policy = context.request.get(API + '/config').json()
             assert policy['retention_days'] == 60 and policy['dry_run']
+            context.close()
+            check_chat(browser, origin, password)
         browser.close()
 
 

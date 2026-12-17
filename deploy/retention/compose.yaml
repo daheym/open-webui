@@ -87,7 +87,7 @@ configs:
   proxy:
     file: ./haproxy.cfg
   model:
-    file: ./fixture.py
+    file: ../../backend/tests/retention_model.py
 volumes:
   cache: {}
   data:
