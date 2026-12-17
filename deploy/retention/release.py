@@ -2,11 +2,13 @@
 
 import ast
 import hashlib
+import io
 import json
 import os
 import re
 import shutil
 import subprocess
+import tarfile
 import tempfile
 from pathlib import Path
 
@@ -122,11 +124,25 @@ def fetch_tag(tag):
     return git('rev-parse', ref + '^{commit}')
 
 
-def migration_heads():
+def migration_sources(tree):
+    directory = 'backend/open_webui/migrations/versions'
+    if not tree:
+        for path in (ROOT / directory).glob('*.py'):
+            yield path.read_bytes()
+        return
+    data = run('git', 'archive', '--format=tar', tree, '--', directory, capture=True)
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+        for entry in archive:
+            if entry.name.endswith('.py'):
+                require(entry.isfile(), 'Expected migrations to be regular files')
+                yield archive.extractfile(entry).read()
+
+
+def migration_heads(tree=None):
     revisions = set()
     parents = set()
-    for path in (ROOT / 'backend/open_webui/migrations/versions').glob('*.py'):
-        for node in ast.parse(path.read_text()).body:
+    for source in migration_sources(tree):
+        for node in ast.parse(source).body:
             if isinstance(node, (ast.Assign, ast.AnnAssign)):
                 target = node.targets[0] if isinstance(node, ast.Assign) else node.target
                 name = getattr(target, 'id', None)
@@ -151,6 +167,7 @@ def preflight():
         fetch_tag(tag)
     require(git('rev-parse', ref + '^{commit}') == base, 'Pinned release tag and commit differ')
     run('git', 'merge-base', '--is-ancestor', base, 'HEAD')
+    require(migration_heads(base) == {RELEASE['UPSTREAM_HEAD']}, 'Review the official migration revision')
     require('v' + json.loads((ROOT / 'package.json').read_text())['version'] == tag, 'Update the release pins')
     require(migration_heads() == {RELEASE['FORK_HEAD']}, 'Review Alembic heads and the pinned fork revision')
     # The build reuses exactly the offline Pyodide distribution bundled by this release.

@@ -17,6 +17,7 @@ from release import (
     require_local_engine,
     fetch_tag,
     git,
+    migration_heads,
     output,
     preflight,
     require,
@@ -57,8 +58,14 @@ def preview_merge():
     print(f'{tag} at {sha} changes {len(changed)} files, including {len(overlap)} fork files')
     for path in sorted(overlap | set(migrations)):
         print(path)
-    run('git', 'merge-tree', '--write-tree', '--name-only', 'HEAD', sha)
-    print('No Git conflicts. Review migrations, locks, patches and release.env before merging.')
+    merged = subprocess.run(
+        ['git', 'merge-tree', '--write-tree', '--name-only', 'HEAD', sha], cwd=ROOT, capture_output=True, text=True
+    )
+    require(merged.returncode == 0, f'Git merge needs attention\n{merged.stdout}{merged.stderr}')
+    heads = migration_heads(merged.stdout.strip())
+    print('Merged Alembic heads', ', '.join(sorted(heads)))
+    require(len(heads) == 1, 'Create a merge migration joining the heads on the integration branch')
+    print('No Git conflicts and a single Alembic head. Review locks, patches and release.env before merging.')
 
 
 def backup(stack, token):

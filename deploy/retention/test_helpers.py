@@ -71,6 +71,18 @@ class Diagnostics(unittest.TestCase):
 class Deployment(unittest.TestCase):
     def test_one_migration_head(self):
         self.assertEqual(migration_heads(), {RELEASE['FORK_HEAD']})
+        self.assertEqual(migration_heads(RELEASE['UPSTREAM_COMMIT']), {RELEASE['UPSTREAM_HEAD']})
+
+    def test_release_preview_detects_diverging_migrations(self):
+        from manage import preview_merge
+
+        with (
+            patch('manage.fetch_tag', return_value=RELEASE['UPSTREAM_COMMIT']),
+            patch('manage.migration_heads', return_value={'retention', 'official'}),
+            redirect_stdout(io.StringIO()),
+            self.assertRaisesRegex(RuntimeError, 'merge migration'),
+        ):
+            preview_merge()
 
     def test_unknown_volume_and_repeat_initialization_are_refused(self):
         volume = 'synthetic'
