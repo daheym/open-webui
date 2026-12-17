@@ -253,7 +253,7 @@
  },
  {
   "name": "cryptography",
-  "version": "48.0.1",
+  "version": "50.0.0",
   "license": "Apache-2.0 OR BSD-3-Clause",
   "url": "https://pypi.org/project/cryptography/"
  },
@@ -265,7 +265,7 @@
  },
  {
   "name": "datasets",
-  "version": "4.0.0",
+  "version": "5.2.0",
   "license": "Apache Software License",
   "url": "https://pypi.org/project/datasets/"
  },
@@ -355,7 +355,7 @@
  },
  {
   "name": "filelock",
-  "version": "3.32.7",
+  "version": "4.2.1",
   "license": "MIT",
   "url": "https://pypi.org/project/filelock/"
  },
@@ -373,8 +373,8 @@
  },
  {
   "name": "fsspec",
-  "version": "2025.3.0",
-  "license": "BSD License",
+  "version": "2026.6.0",
+  "license": "BSD-3-Clause",
   "url": "https://pypi.org/project/fsspec/"
  },
  {
@@ -991,8 +991,8 @@
  },
  {
   "name": "pyarrow",
-  "version": "20.0.0",
-  "license": "Apache Software License",
+  "version": "24.0.0",
+  "license": "Apache-2.0",
   "url": "https://pypi.org/project/pyarrow/"
  },
  {
@@ -1393,7 +1393,7 @@
  },
  {
   "name": "transformers",
-  "version": "5.5.4",
+  "version": "5.10.4",
   "license": "Apache 2.0 License",
   "url": "https://pypi.org/project/transformers/"
  },

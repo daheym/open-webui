@@ -48,10 +48,10 @@ COPY backend/requirements*.lock backend/requirements*.txt backend/requirements-l
 COPY deploy/retention/torch-cpu.lock /tmp/
 # The upstream image pairs an incompatible torchaudio with torch on ARM64.
 # Use matching CPU wheels on the target host and exercise the native libraries.
-RUN --mount=from=uv,source=/uv,target=/bin/uv \
-    uv pip install --system --no-cache --no-deps --require-hashes -r requirements.lock && \
-    uv pip install --system --no-cache --no-deps --require-hashes --index-url https://download.pytorch.org/whl/cpu -r /tmp/torch-cpu.lock && \
-    pip check && python -c "import torch, torchaudio, torchvision, sentence_transformers; print(torch.ones(3).sum())" && \
+RUN --mount=from=uv,source=/uv,target=/bin/uv --mount=type=cache,target=/root/.cache/uv \
+    uv pip install --system --link-mode=copy --no-deps --require-hashes -r requirements.lock && \
+    uv pip install --system --link-mode=copy --no-deps --require-hashes --index-url https://download.pytorch.org/whl/cpu -r /tmp/torch-cpu.lock && \
+    pip check && python -c "import torch, torchaudio, torchvision, sentence_transformers, pyarrow; from datasets import load_dataset; from transformers import pipeline; print(torch.ones(3).sum())" && \
     rm -r /app/build /app/backend/open_webui
 ENV DATA_RETENTION_DRY_RUN=true DATA_RETENTION_FORCE_DRY_RUN=true \
     EMBEDDING_MODEL_TRUST_REMOTE_CODE=false RERANKING_MODEL_TRUST_REMOTE_CODE=false \
@@ -62,7 +62,7 @@ FROM runtime AS test-tools
 RUN apt-get update && apt-get install -y --no-install-recommends postgresql chromium fonts-liberation && \
     rm -rf /var/lib/apt/lists/*
 COPY backend/tests/requirements-retention.txt /tmp/
-RUN pip install --no-cache-dir --disable-pip-version-check -r /tmp/requirements-retention.txt && pip check
+RUN --mount=type=cache,target=/root/.cache/pip pip install --disable-pip-version-check -r /tmp/requirements-retention.txt && pip check
 
 FROM runtime AS application
 COPY --from=frontend /app/build/ /app/build/

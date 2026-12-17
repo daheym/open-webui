@@ -15,7 +15,7 @@ dependencies = [
 
     "python-socketio==5.16.2",
     "jiter==0.19.0",
-    "cryptography==48.0.1",
+    "cryptography==50.0.0",
     "pyotp==2.9.0",
     "qrcode==8.2",
     "bcrypt==5.0.0",
@@ -62,11 +62,13 @@ dependencies = [
     "opensearch-py==3.2.0",
     "boto3==1.42.62",
     
-    "transformers==5.5.4",
+    "transformers==5.10.4",
     "sentence-transformers==5.7.0",
     "accelerate==1.13.0",
-    "datasets==4.0.0",
-    "pyarrow==20.0.0", # fix: pin pyarrow version to 20 for rpi compatibility #15897
+    "filelock==4.2.1",
+    "fsspec==2026.6.0",
+    "datasets==5.2.0",
+    "pyarrow==24.0.0", # CPU image targets Linux ARM64 and x86_64
     "einops==0.8.2",
 
     "ftfy==6.3.1",
