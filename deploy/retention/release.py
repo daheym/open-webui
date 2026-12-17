@@ -31,6 +31,9 @@ FRONTEND = [
     'crypto',
     'static',
     'backend/requirements-licenses.json',
+    'deploy/retention/Dockerfile',
+    'deploy/retention/torch-cpu.lock',
+    'deploy/retention/release.env',
 ]
 INPUTS = [
     *FRONTEND,
@@ -40,9 +43,6 @@ INPUTS = [
     'backend/requirements.txt',
     'backend/requirements-slim.lock',
     'backend/requirements-slim.txt',
-    'deploy/retention/Dockerfile',
-    'deploy/retention/torch-cpu.lock',
-    'deploy/retention/release.env',
 ]
 TESTS = ['backend/tests']
 CHECKED = [
@@ -85,11 +85,15 @@ def inspect(kind, name):
     return json.loads(result.stdout)[0]
 
 
-def check_host():
-    endpoint = os.getenv('DOCKER_HOST') or output(
+def require_local_engine():
+    endpoint = (not os.getenv('DOCKER_CONTEXT') and os.getenv('DOCKER_HOST')) or output(
         'docker', 'context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'
     )
     require(endpoint.startswith('unix://'), 'The fork helper requires a local Docker Engine')
+
+
+def check_host():
+    require_local_engine()
     platform = output('docker', 'version', '--format', '{{.Server.Os}}/{{.Server.Arch}}')
     require(platform in ('linux/arm64', 'linux/amd64'), f'Unsupported Docker platform {platform}')
     output('docker', 'compose', 'version')
@@ -192,6 +196,7 @@ def build(ref, revision, target='application'):
     test = target == 'tests'
     paths = [*INPUTS, *TESTS] if test else INPUTS
     fingerprint_id = fingerprint(ref, INPUTS)
+    frontend_id = fingerprint(ref, FRONTEND)
     suffix = f'-dev-{fingerprint(ref, paths)[:12]}' if revision != ref else ''
     version = RELEASE['UPSTREAM_TAG'][1:] + '-' + revision[:12] + suffix
     name = 'open-webui-retention:' + version + ('-tests' if test else '')
@@ -200,6 +205,7 @@ def build(ref, revision, target='application'):
         'org.opencontainers.image.version': version,
         'org.opencontainers.image.base.name': RELEASE['UPSTREAM_IMAGE'],
         'retention.source': fingerprint_id,
+        'retention.frontend': frontend_id,
         'retention.upstream': RELEASE['UPSTREAM_COMMIT'],
     }
     if test:
@@ -210,6 +216,7 @@ def build(ref, revision, target='application'):
             'UPSTREAM_IMAGE': RELEASE['UPSTREAM_IMAGE'],
             'UPSTREAM_COMMIT': RELEASE['UPSTREAM_COMMIT'],
             'SOURCE_HASH': fingerprint_id,
+            'FRONTEND_HASH': frontend_id,
             'SOURCE_REVISION': revision,
             'FORK_VERSION': version,
         }

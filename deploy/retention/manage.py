@@ -4,10 +4,12 @@ import argparse
 import os
 import subprocess
 import sys
+import tempfile
 import time
+from pathlib import Path
 
 import checks
-from release import HERE, RELEASE, ROOT, build, check_host, fetch_tag, git, preflight, require, run, snapshot
+from release import HERE, RELEASE, ROOT, build, require_local_engine, fetch_tag, git, preflight, require, run, snapshot
 from stack import ISOLATED, Stack, digest, mount
 
 COMMANDS = (
@@ -19,6 +21,8 @@ COMMANDS = (
     'dev',
     'up',
     'lan',
+    'model',
+    'ui',
     'stop',
     'logs',
     'status',
@@ -87,6 +91,44 @@ def tests(ref, revision, image):
     print(f'Both upgrade and rollback rehearsals passed for {image}')
 
 
+def serve_ui(stack, ref):
+    require(
+        stack.check(ports=False) and stack.compose('ps', '--status', 'running', '-q', 'webui', capture=True),
+        'Start the isolated backend with make fork-up first',
+    )
+    with tempfile.TemporaryDirectory() as temp:
+        tree = Path(temp) / 'source'
+        checks.extract(ref, tree)
+        node = checks.tooling('frontend-source', tree)
+    print('Opening Vite on http://127.0.0.1:5173. Stop with Ctrl+C.', flush=True)
+    run(
+        'docker',
+        'run',
+        '--rm',
+        '--init',
+        '--name',
+        stack.name + '-ui',
+        '--network',
+        stack.name + '_local',
+        '--network',
+        stack.name + '_default',
+        '-p',
+        '127.0.0.1:5173:5173',
+        '-v',
+        f'{ROOT / "src"}:/app/src:ro',
+        '-e',
+        'WEBUI_BACKEND_URL=http://webui:8080',
+        '--memory=8g',
+        '--cpus=3',
+        node,
+        'sh',
+        '-ec',
+        """export npm_package_version="$(node -p 'require("./package.json").version')"
+        node_modules/.bin/svelte-kit sync
+        exec node_modules/.bin/vite dev --host 0.0.0.0 --port 5173 --strictPort""",
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=COMMANDS)
@@ -94,9 +136,9 @@ def main():
     if action == 'sync-check':
         return preview_merge()
 
-    local = Stack('open-webui-retention:unselected', lan=action == 'lan')
+    local = Stack('open-webui-retention:unselected', lan=action == 'lan', model=action == 'model')
     if action in ('status', 'logs', 'stop', 'password', 'backup'):
-        check_host()
+        require_local_engine()
         token = local.check(ports=False)
         if action == 'backup':
             return backup(local, token)
@@ -109,10 +151,19 @@ def main():
         return local.compose(*commands[action])
 
     preflight()
-    ref, revision = snapshot(development=action == 'dev')
+    ref, revision = snapshot(development=action in ('dev', 'ui'))
+    if action == 'ui':
+        try:
+            return serve_ui(local, ref)
+        except KeyboardInterrupt:
+            return
+        except subprocess.CalledProcessError as error:
+            if error.returncode not in (130, 143):
+                raise
+            return
     if action in ('lint', 'test', 'check'):
         run(sys.executable, '-B', HERE / 'test_helpers.py', '-v')
-    if action in ('check', 'initialize', 'dev', 'up', 'lan'):
+    if action in ('check', 'initialize', 'dev', 'up', 'lan', 'model'):
         token = local.check()
         if action == 'check':
             print('Source, database, Docker, port and volume checks passed.')
@@ -128,8 +179,8 @@ def main():
         return tests(ref, revision, image)
     if action == 'audit':
         return checks.audit(ref, image)
-    if action in ('dev', 'up', 'lan'):
-        stack = Stack(image, lan=action == 'lan')
+    if action in ('dev', 'up', 'lan', 'model'):
+        stack = Stack(image, lan=action == 'lan', model=action == 'model')
         stack.start(token or stack.initialize())
         print('Run make fork-password to display the generated synthetic password.')
 

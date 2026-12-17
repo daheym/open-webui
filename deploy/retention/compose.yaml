@@ -18,6 +18,7 @@ services:
         target: /usr/local/etc/haproxy/haproxy.cfg
     networks: [default, local]
   fixture:
+    init: true
     labels:
       io.openwebui.retention: synthetic
     image: ${FORK_IMAGE:?use make fork-up}
@@ -59,7 +60,7 @@ services:
       ENABLE_SIGNUP: "false"
       WEBUI_SECRET_KEY_FILE: /app/backend/data/.webui_secret_key
       WEBUI_URL: http://127.0.0.1:${FORK_PORT:-3001}
-      CORS_ALLOW_ORIGIN: http://127.0.0.1:${FORK_PORT:-3001}
+      CORS_ALLOW_ORIGIN: "http://127.0.0.1:${FORK_PORT:-3001};http://127.0.0.1:5173"
       OFFLINE_MODE: "true"
       ENABLE_OPENAI_API: "true"
       OPENAI_API_BASE_URL: http://fixture:8000/v1

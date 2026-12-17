@@ -1,0 +1,36 @@
+# Opt-in local OpenAI-compatible provider. The WebUI stays on the internal network.
+services:
+  fixture:
+    image: haproxy:3.2-alpine@sha256:eafff59d618230cbbfac285637a1d4e8320b44f36d5fafde41926e86b2bb126e
+    pull_policy: missing
+    networks: [default, inference]
+    command: ["haproxy", "-db", "-f", "/model.cfg"]
+    configs:
+      - source: model_proxy
+        target: /model.cfg
+    environment:
+      MODEL_SERVER: ${FORK_MODEL_TARGET:?set a service name and port}
+    healthcheck:
+      test: ["CMD", "haproxy", "-c", "-f", "/model.cfg"]
+  webui:
+    secrets: [model_key]
+    environment:
+      ENABLE_PERSISTENT_CONFIG: "false"
+    command:
+      - bash
+      - -ec
+      - |
+        key="$$(cat /run/secrets/model_key)"
+        test -n "$$key"
+        export OPENAI_API_KEY="$$key"
+        exec bash start.sh
+networks:
+  inference:
+    external: true
+    name: ${FORK_MODEL_NETWORK:?set the Docker network containing the model server}
+configs:
+  model_proxy:
+    file: ./model.cfg
+secrets:
+  model_key:
+    file: ${FORK_MODEL_KEY_FILE:?set a private file outside the checkout}

@@ -17,6 +17,7 @@ from stack import LABEL, Stack, marker, private_network
 
 class Diagnostics(unittest.TestCase):
     def setUp(self):
+        self.enterContext(redirect_stdout(io.StringIO()))
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
@@ -84,6 +85,34 @@ class Deployment(unittest.TestCase):
                 for name in ('webui', 'fixture'):
                     self.assertNotIn('ports', services[name])
                     self.assertEqual(list(services[name]['networks']), ['default'])
+
+    def test_model_proxy_keeps_the_webui_internal_and_credentials_out_of_compose(self):
+        with tempfile.TemporaryDirectory() as temp:
+            key = Path(temp) / 'key'
+            key.write_text('fixture-key-for-config-test')
+            key.chmod(0o600)
+            settings = {
+                'FORK_MODEL_NETWORK': 'test-network',
+                'FORK_MODEL_TARGET': 'test-model:8000',
+                'FORK_MODEL_KEY_FILE': str(key),
+            }
+            with patch.dict(os.environ, settings), patch('stack.inspect', return_value={'Name': 'test-network'}):
+                stack = Stack('local:test', model=True)
+                raw = stack.compose('config', '--format', 'json', capture=True)
+                self.assertNotIn(key.read_bytes(), raw)
+                config = json.loads(raw)
+                webui = config['services']['webui']
+                self.assertEqual(list(webui['networks']), ['default'])
+                self.assertEqual(webui['environment']['ENABLE_PERSISTENT_CONFIG'], 'false')
+                self.assertEqual(webui['secrets'][0]['source'], 'model_key')
+                self.assertEqual(config['secrets']['model_key']['file'], str(key))
+                self.assertEqual(set(config['services']['fixture']['networks']), {'default', 'inference'})
+                self.assertEqual(config['networks']['inference']['name'], 'test-network')
+                with self.assertRaises(RuntimeError):
+                    Stack('local:test', disposable=True, model=True)
+                key.chmod(0o644)
+                with self.assertRaises(RuntimeError):
+                    Stack('local:test', model=True)
 
     def test_host_override_requires_an_image_and_preserves_service_settings(self):
         base = b"""services:

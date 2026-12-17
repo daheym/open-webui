@@ -2,8 +2,8 @@
 
 import hashlib
 import ipaddress
-import re
 import os
+import re
 import secrets
 import socket
 import subprocess
@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 from urllib.request import ProxyHandler, build_opener
 
-from release import HERE, RELEASE, inspect, official, output, require, run
+from release import HERE, RELEASE, ROOT, inspect, official, output, require, run
 
 DEV = 'open-webui-retention-dev'
 LABEL = 'io.openwebui.retention'
@@ -116,7 +116,7 @@ def digest(archive):
 
 
 class Stack:
-    def __init__(self, image, *, disposable=False, lan=False):
+    def __init__(self, image, *, disposable=False, lan=False, model=False):
         self.disposable = disposable
         self.name = f'open-webui-retention-ci-{secrets.token_hex(6)}' if disposable else DEV
         self.image = image
@@ -136,6 +136,27 @@ class Stack:
             self.env.update(FORK_LAN_IP=ip, FORK_LAN_CIDR=net)
             self.files.extend(['-f', HERE / 'compose.lan.yaml'])
 
+        if model:
+            require(not lan and not disposable, 'Model access is opt-in on loopback only')
+            network = os.environ.get('FORK_MODEL_NETWORK', '')
+            target = os.environ.get('FORK_MODEL_TARGET', '')
+            key = Path(os.environ.get('FORK_MODEL_KEY_FILE', '')).expanduser().resolve()
+            match = re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*:([0-9]{1,5})', target)
+            require(match and 1 <= int(match.group(1)) <= 65535, 'Set FORK_MODEL_TARGET to a service name and port')
+            require(
+                network and network not in {'host', 'none', 'bridge'} and inspect('network', network),
+                'Set FORK_MODEL_NETWORK to the provider Docker network',
+            )
+            require(
+                key.is_file()
+                and not key.is_relative_to(ROOT)
+                and key.stat().st_size
+                and not key.stat().st_mode & 0o077,
+                'Set FORK_MODEL_KEY_FILE to a nonempty private file (mode 600) outside the checkout',
+            )
+            self.env.update(FORK_MODEL_NETWORK=network, FORK_MODEL_TARGET=target, FORK_MODEL_KEY_FILE=str(key))
+            self.files.extend(['-f', HERE / 'compose.model.yaml'])
+
     def compose(self, *args, **kwargs):
         return run(
             'docker', 'compose', '--env-file', '/dev/null', '-p', self.name, *self.files, *args, env=self.env, **kwargs
@@ -149,7 +170,7 @@ class Stack:
             item = inspect('container', cid)
             labels = item['Config']['Labels']
             require(not self.disposable and labels.get(LABEL) == 'synthetic', 'Compose project already in use')
-            for bindings in (item['NetworkSettings'].get('Ports') or {}).values():
+            for bindings in ((item.get('NetworkSettings') or {}).get('Ports') or {}).values():
                 owns_port |= any(b['HostIp'] == '127.0.0.1' and b['HostPort'] == str(self.port) for b in bindings or [])
         token = marker(self.volume)
         require(not self.disposable or token is None, 'Test volume already exists')
