@@ -1,0 +1,127 @@
+# Run the retention fork locally
+
+The `fork/stable` branch provides a separate Docker project for development
+and evaluation. Its default address is **http://127.0.0.1:3001**. The account,
+chats, uploads and model responses are synthetic. Retention deletion is locked
+off. An existing Open WebUI service can keep running on port 3000.
+
+Use Linux, Git 2.38 or newer, Make, Python 3.11 or newer, a local Docker Engine
+with BuildKit and a recent Docker Compose plugin supporting `up --wait`.
+The full CPU image has been tested on Linux ARM64 on DGX Spark. The locks
+also contain x86-64 wheels. Requalify other CPUs, especially older ARM boards,
+before relying on them. The initial build needs Internet access for the
+release images, dependency registries and CPU wheels. Allow ample disk space
+and memory for Node and the test images. No local Node, PostgreSQL, Python
+packages, GPU, Ollama or model server is required.
+
+## First start
+
+From the repository root with a clean checkout and full Git history, run
+
+```bash
+make fork-check
+make fork-up
+make fork-password
+```
+
+Open [the local WebUI](http://127.0.0.1:3001) and sign in as
+`retention@example.org` using the generated password. Keep the password
+private. To reach a remote Docker host, use an SSH tunnel from your workstation,
+for example `ssh -N -L 3001:127.0.0.1:3001 user@docker-host`. To choose another
+port, export `FORK_PORT` before starting and use the same value for later
+commands. Port 3000 is reserved.
+
+1. Select `offline-test-model`. The OpenAI-compatible test service always returns a short synthetic response. It supports streaming and needs no API key.
+2. Open **Settings → Admin → Database → Data retention policy** or [go directly to the page](http://127.0.0.1:3001/settings/admin/database). On the unchanged fixture the preview identifies two chats and one 9-byte file. It leaves them in place. The scheduled job defaults to 03:00 Europe/Berlin.
+3. Run `make fork-smoke`. It checks the migration revision, login, admin access, forced dry-run, model list and streamed response. It leaves the policy and saved chat history alone.
+
+`make fork-up` builds or reuses the image identified by the Git commit,
+initializes a fresh labeled data volume from the pinned official image on
+first use, waits for readiness and verifies the running image. Subsequent
+starts reuse the data. Unexpected volumes or Compose projects cause a refusal.
+The test service uses its own secret key. The WebUI and model fixture use an
+internal network. Only a proxy publishes a port. These commands do not start
+the root Compose project or read its `.env`.
+
+## Everyday development
+
+| Command                                | Use                                                                                                                                                                                   |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `make fork-status` / `make fork-logs`  | Show the local containers or the last 80 log lines per service. Logs may contain private content.                                                                                     |
+| `make fork-stop`                       | Stop only `open-webui-retention-dev`. Keep its volumes.                                                                                                                               |
+| `make fork-up`                         | Start or return to the committed loopback build and offline model.                                                                                                                    |
+| `make fork-dev`                        | Build and start with edits to tracked sources. Stage new application files explicitly. The helper uses a temporary Git index and leaves the real one alone.                           |
+| `make fork-ui`                         | With the backend running, use Vite at http://127.0.0.1:5173. Changes under `src` reload from a read-only mount. Stop it with Ctrl+C. Restart it for configuration or package changes. |
+| `make fork-build`                      | Build the committed application without starting any services. Record the printed tag, image ID and source fingerprint.                                                               |
+| `make fork-lint`                       | Check dependency locks and notices, formatting, localization, Ruff, Vitest and the difference from upstream Svelte diagnostics.                                                       |
+| `make fork-test`                       | Run the isolated integration and browser suites and both upgrade and rollback rehearsals. This can run while the development stack is up.                                             |
+| `make fork-audit`                      | Scan the locked npm graph and the application image. A failed gate blocks promotion. Review `artifacts/retention/review.txt` and the JSON reports.                                    |
+| `make fork-sync-check VERSION=v0.14.1` | Fetch an official stable tag and preview its Git merge and migration heads, leaving the branch and checkout alone.                                                                    |
+
+Use the `fork-` commands in this guide. Plain `make`, `make install` and the
+root Compose files use the inherited upstream deployment and may start other
+services. The build context contains selected Git paths. Keep secrets,
+generated data and credentials outside the checkout. The release tag has the
+form `open-webui-retention:0.14.1-<12-character-commit>`. An edited development
+snapshot gets an extra `-dev-<fingerprint>` suffix. The UI displays the browser
+build fingerprint. The OCI revision records the Git commit.
+
+### Back up the development volume
+
+```bash
+make fork-stop
+make fork-backup
+(cd artifacts/retention/backups && sha256sum --check *.sha256)
+make fork-up
+```
+
+The helper refuses a mounted volume with a running writer. It archives the
+whole synthetic data volume including database sidecars, uploads, vectors,
+the application key and test credentials, excluding the separate model cache.
+It restores the archive into temporary storage with networking disabled and
+checks the fixture ID, keys, migration row and SQLite integrity. The private
+tar and checksum are under `artifacts/retention/backups`. Keep both safe.
+The application image is separate. To rehearse reversal to an official
+release from fresh fixtures, use `make fork-test`. For a live deployment use
+the [coordinated recovery procedure](fork-maintenance.md#cutover-and-recovery).
+
+### Optional model connection
+
+By default the offline fixture is the only provider. To try an existing local
+OpenAI-compatible service, use a test credential and a Docker network where
+the target service name resolves. Store the key as a single line in a private
+file outside this repository. Supply the actual network, service and model ID
+in place of these examples.
+
+```bash
+export FORK_MODEL_NETWORK=example_inference
+export FORK_MODEL_TARGET=inference:8000
+export FORK_MODEL_KEY_FILE="$HOME/.config/openwebui/test-model-key"
+chmod 600 "$FORK_MODEL_KEY_FILE"
+make fork-model
+make fork-smoke FORK_MODEL_ID=example-model
+make fork-up
+```
+
+Only the model proxy joins the provider network. The WebUI receives the key
+through a Compose secret and ignores persisted connection settings in this
+mode. The endpoint must support `/v1/models` and `/v1/chat/completions`.
+The smoke check sends one fixed prompt to the selected model. Ordinary UI
+requests also reach that provider while connected. Use synthetic data only.
+The final `make fork-up` returns to the offline fixture.
+
+### Optional LAN access
+
+Prefer the SSH tunnel. On a trusted, isolated LAN only, set `FORK_LAN_IP` to
+an address on the Docker host and `FORK_LAN_CIDR` to its allowed private IPv4
+subnet. Run `make fork-lan`. This publishes a second HTTP listener on that
+address with a source subnet check. Confirm the firewall and actual client
+source addresses before use. HTTP provides no transport encryption. Return
+to loopback with `make fork-up`. The LAN option always uses the offline model.
+
+## Troubleshooting
+
+- If initialization refuses an existing volume, inspect its ownership and take a backup. Never relabel a live volume or delete an unknown one to pass the check.
+- If a test fails, inspect the printed service logs and the diagnostics in `artifacts/retention`. A stopped test container or an old branch with a different migration head may require its original image and snapshot.
+- If Git reports overlapping files or multiple heads during a release preview, follow the [maintenance guide](fork-maintenance.md#take-an-official-release).
+- See the [policy and safety guide](data-retention.md) for protection rules, simulated runs and pending work. User-initiated deletion in the development UI still changes test data.

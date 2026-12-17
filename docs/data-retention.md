@@ -143,13 +143,18 @@ write only operational metadata.
 
 The scheduler checks every 30 seconds. A conditional update of one state row
 serializes claims and fences every destructive transaction to its active job ID.
-The worker locks and reselects chat rows in batches of 20. Config changes wait
-for an idle worker. Each run processes at most 500 chats and 100 files and
+The worker checks for active requests before taking the writer lock. It then
+rechecks eligibility and locks rows for destructive work in batches of 20.
+Configuration changes require an idle worker. Each run processes at most 500 chats and 100 files and
 checks a ten-minute budget between batches. A batch exceeding 1,000 attachment
 links aborts for review. A vector operation is limited to 10,000 IDs and 100 pages.
-Provider calls and in-flight database operations can outlast the soft budget.
-Configure provider timeouts and test database load. Indirect reference checks
-can scan large text columns, and SQLite serializes writers during destructive work.
+Previews and cleanup order eligible file work by due time and ID. Fresh
+attachments use the job start time. Older due retries take priority.
+Provider calls run outside the write transaction with a five-minute wait
+limit per operation. The worker checks its claim again on the next write.
+Cancellation cannot guarantee that an external operation stopped. Configure
+provider timeouts and test database load. Indirect reference checks can scan
+large text columns, and SQLite serializes writers during destructive work.
 
 The last 100 jobs are retained. Inspect `PARTIALLY_COMPLETED`, `FAILED` and
 `SKIPPED` records. A limit means more work may remain. A crashed worker's
@@ -166,14 +171,14 @@ administrator can reset attempts and retry_at to zero for the reviewed intent
 while the workers are stopped. Never remove an intent to hide an error.
 
 Run Alembic upgrade through the usual application startup with one migration
-leader before scaling out. Revision `ea4b7f019d32` follows `3b7e1c9a5f20`.
-It creates three retention tables and a chat-file lookup index. An older Alembic tree may reject an unknown
-revision on startup. Restore the coordinated pre-upgrade backup or use the
-custom image to downgrade before reverting to the previous application. Disable scheduling,
-wait for idle, resolve pending work and back up the journal before downgrading
-the schema through Alembic to the predecessor. Downgrade drops the policy,
-history, pending intents and index. Restoring deleted content requires a verified
-backup of all affected stores.
+leader before scaling out. Revision `ea4b7f019d32` follows `3b7e1c9a5f20`
+and creates three retention tables and a chat-file lookup index. The
+`ce255f3d9fbf` merge joins this branch to the v0.14.1 head `7d2f4b9c1e60`.
+Check for exactly one head. An older Alembic tree may reject an unknown
+revision on startup. For rollback, restore a coordinated pre-upgrade
+snapshot of all affected stores and keys before starting the matching old
+image. Downgrading past the retention migration drops policy, history,
+pending intents and the index. It cannot restore deleted content.
 
 ## Developer and security notes
 
@@ -194,11 +199,13 @@ Do not rotate provider namespaces with pending work. Validate custom integration
 before enabling deletion. Review new models, timestamp semantics and vector
 adapters on each upstream update.
 
-The following full suites exercise destructive paths on disposable fixtures.
-Keep them separate from a dry-run-only validation. With the project environment active, install `backend/tests/requirements-retention.txt`
-as test-only dependencies. Run `python backend/tests/test_retention.py` for temporary
-SQLite and PostgreSQL databases, local files, Moto S3 and in-memory Qdrant.
-The browser test requires a built frontend and Chromium. Run
-`python backend/tests/retention_browser.py`. Both scripts create isolated test
-data. Provider-specific live tests and deployment-scale load tests remain
-necessary before a production rollout.
+Run `make fork-test` for disposable fixtures, including tests that enable
+destructive paths in separate processes. The development stack remains locked.
+For direct test runs, install `backend/tests/requirements-retention.txt` as
+test-only dependencies in the project environment. Run
+`python backend/tests/test_retention.py` as an unprivileged user with
+PostgreSQL server tools (`initdb` and `pg_ctl`). It creates private SQLite
+and PostgreSQL databases, local files, Moto S3 and in-memory Qdrant.
+Run `python backend/tests/retention_browser.py` with a built frontend and
+Chromium. Verify actual providers and representative workloads separately
+before a production rollout.
