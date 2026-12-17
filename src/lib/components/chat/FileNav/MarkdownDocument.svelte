@@ -190,7 +190,7 @@
 						)
 						.join(''),
 					{ RETURN_DOM_FRAGMENT: true }
-				)
+				) ?? document.createDocumentFragment()
 			);
 			tokens.forEach((token, index) => {
 				const target = node.querySelector(`#${prefix}-${index}`);
