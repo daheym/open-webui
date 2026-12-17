@@ -1,5 +1,5 @@
 import { sveltekit } from '@sveltejs/kit/vite';
-import { defineConfig } from 'vite';
+import { defaultClientConditions, defineConfig } from 'vite';
 import { resolveBuildInfo } from './scripts/build-info.js';
 import { resolveThirdPartyNotices } from './scripts/third-party-notices.js';
 
@@ -12,7 +12,7 @@ const { notices, licensesText } = await resolveThirdPartyNotices();
 
 export default defineConfig({
 	resolve: {
-		conditions: ['onnxruntime-web-use-extern-wasm']
+		conditions: [...defaultClientConditions, 'onnxruntime-web-use-extern-wasm']
 	},
 	plugins: [
 		sveltekit(),
