@@ -125,7 +125,8 @@ export function windowReading(
 	const draft = prompt.trim() ? estimateTokens(prompt) + 4 : 0;
 	const used = history + draft;
 	const capacity = window?.capacity ?? null;
-	const percent = capacity ? (used / capacity) * 100 : null;
+	// Multiply first so exact thresholds such as 29% do not round down to 28.999 percent.
+	const percent = capacity ? (used * 100) / capacity : null;
 	const remaining = capacity ? Math.max(0, capacity - used) : null;
 	const estimated =
 		hasFiles ||

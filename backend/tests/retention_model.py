@@ -11,7 +11,7 @@ USAGE = None
 ANSWER = 'Synthetic reply. No inference service was contacted.'
 
 
-def stream_deltas():
+def stream_deltas(messages):
     yield {'role': 'assistant'}
     for i in range(0, len(ANSWER), 10):
         yield {'content': ANSWER[i : i + 10]}
@@ -66,7 +66,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', 'text/event-stream')
         self.end_headers()
-        for delta in stream_deltas():
+        for delta in stream_deltas(body.get('messages') or []):
             choice = {'index': 0, 'delta': delta, 'finish_reason': None if delta else 'stop'}
             chunk = {**base, 'object': 'chat.completion.chunk', 'choices': [choice]}
             self.wfile.write(('data: ' + json.dumps(chunk) + '\n\n').encode())

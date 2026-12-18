@@ -62,6 +62,7 @@ describe('context usage', () => {
 		{ prompt_eval_count: 60, eval_count: 10 },
 		{ input_tokens: 60, output_tokens: 10 },
 		{ total_tokens: 70 },
+		{ prompt_tokens: 0, completion_tokens: 0, total_tokens: 70 },
 		{ prompt_n: 35, cache_n: 25, predicted_n: 10 }
 	])('uses one latest report and estimates only new content', (usage) => {
 		const history = [
@@ -153,6 +154,17 @@ describe('context usage', () => {
 			'100%',
 			'>100%'
 		]);
+	});
+	it('preserves every exact warning boundary and clears below it', () => {
+		const target = modelWindow('m', [model({ context_length: 1000 })], null, []);
+		for (let threshold = 1; threshold <= 100; threshold++) {
+			const read = (tokens: number) =>
+				windowReading({ tokens, source: 'reported' }, target, '', '', threshold);
+			const exact = read(10 * threshold);
+			expect(exact.level).toBe(threshold === 100 ? 'full' : 'warning');
+			expect(percentLabel(exact.percent)).toBe(threshold + '%');
+			expect(read(10 * threshold - 1).level).toBe('normal');
+		}
 	});
 	it('uses safe defaults for missing and corrupt preferences', () => {
 		expect(

@@ -47,7 +47,8 @@ and 197 warnings. v0.14.1 produced 5,577 errors and 199 warnings.
 | Node 22 check    | Errors | Warnings | Files with diagnostics | Frontend tests |
 | ---------------- | -----: | -------: | ---------------------: | -------------: |
 | Official v0.14.2 |  5,563 |      210 |                    328 |              4 |
-| Retention fork   |  5,514 |      210 |                    328 |             11 |
+| Before the meter |  5,514 |      210 |                    328 |             11 |
+| Current fork     |  5,496 |      210 |                    328 |             28 |
 
 `make fork-lint` runs both checkouts with their own locks. It compares
 severity, source file, column, diagnostic text, source excerpt and occurrence
@@ -61,6 +62,7 @@ does not make the entire project type-correct.
 
 - Preserve the [retention migration](../backend/open_webui/migrations/versions/ea4b7f019d32_data_retention.py) and [v0.14.1 merge](../backend/open_webui/migrations/versions/ce255f3d9fbf_merge_retention.py). The [v0.14.2 merge](../backend/open_webui/migrations/versions/94904daed80b_merge_nonce_and_retention.py) joins the upstream nonce revision `a8c3e5f2d917` and previous fork `ce255f3d9fbf` into one head, `94904daed80b`. Both merges preserve deployed revision IDs.
 - Keep the [chat protection migration](../backend/open_webui/migrations/versions/fc3965e6eba7_chat_retention_protection.py) after the v0.14.2 merge. Preserve `retention_protected` in the chat and sidebar queries, including folders. Check the [owner controls](data-retention.md#keep-a-chat-and-its-files) after any changes to chat actions. Only the owner may set a lock. An explicit lock must survive unpinning and disabling pin protection.
+- Recheck [the context window](context-window.md) when merging changes to the composer, usage counters or summary checkpoints. Test the first request after a manual summary. Verify that manual-only mode suppresses automatic compaction on both chat turns and tool calls and that a failed summary leaves history intact.
 - Keep the dry-run lock, admin/API checks, ordered attachment retries, active-chat protection, reference rechecks, provider timeouts and database concurrency tests. Avoid holding SQLite's writer lock over remote calls. Preserve the journal and the ordinary chat deletion behavior when integrating upstream changes.
 - Maintain [English and German retention strings](../src/lib/i18n/retention.ts) with locale fallback and checks for upstream overrides. Keep generated catalogs clean.
 - Keep [the fork lifecycle](../deploy/retention/manage.py) and [PR checks](../.github/workflows/fork.yaml) separate from the inherited Compose deployment. The PR workflow uses read-only repository permissions. Inherited registry, GitHub Release and PyPI publication jobs on this branch require the upstream repository. Review workflow changes before each merge and before publishing any tags.

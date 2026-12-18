@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { getAccessToken } from '$lib/stores/session';
-	import { canUseNotificationTargets } from '$lib/utils/settings-access';
+	import { canEditInterface, canUseNotificationTargets } from '$lib/utils/settings-access';
+	import { contextLabels } from '$lib/i18n/contextWindow';
 	import { CONTROL_LABELS } from '$lib/utils/ui-visibility';
 	import english from '$lib/i18n/locales/en-US/translation.json';
 	import {
@@ -216,7 +217,14 @@
 			searchKeys: [
 				'settings.personal.general.themeColors.background',
 				'settings.personal.general.themeColors.text',
-				'Context window',
+				...(canEditInterface({ user: $user, config: $config })
+					? [
+							'Context window',
+							contextLabels($i18n)('title'),
+							contextLabels($i18n)('warningText'),
+							contextLabels($i18n)('draft')
+						]
+					: []),
 				...($i18n.dir($i18n.language) === 'rtl'
 					? ['Layout direction', 'Right to left', 'Left to right']
 					: [])

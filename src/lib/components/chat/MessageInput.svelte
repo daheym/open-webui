@@ -3121,7 +3121,7 @@
 											onCompact={canCompact ? () => compactHandler() : undefined}
 											{compactDisabled}
 											{compacting}
-											modelAvailable={!!$models?.length}
+											modelAvailable={!!$models?.some((model) => model.id === windows[0]?.id)}
 										/>
 									{/if}
 									{#if $models !== null}

@@ -124,7 +124,7 @@ def frontend(tree, fork):
           console.log(r.numPassedTests, "frontend tests passed");' "$1"
     """,
         'sh',
-        '11' if fork else '4',
+        '28' if fork else '4',
     )
 
     path = REPORTS / f'{tree.name}.txt'

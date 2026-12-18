@@ -78,12 +78,13 @@ export const captureUsageCheckpoint = (message: ContextMessage): void => {
 	// Tool results that end the reply came back after the report.
 	const output = [...(message.output ?? [])] as { type?: string }[];
 	while (output.at(-1)?.type === 'function_call_output') output.pop();
-	if (usage) usageCheckpoints.set(usage, estimateMessagesTokens([{ ...message, output }]));
+	if (usage && typeof usage === 'object')
+		usageCheckpoints.set(usage, estimateMessagesTokens([{ ...message, output }]));
 };
 
 export const estimateUsageGrowth = (message: ContextMessage): number => {
 	const usage = message.usage ?? message.info?.usage;
-	if (!usage) return 0;
+	if (!usage || typeof usage !== 'object') return 0;
 	const tokens = estimateMessagesTokens([message]);
 	if (!usageCheckpoints.has(usage)) {
 		// shortcut: loaded chats anchor here; persist checkpoints if reloads must retain in-flight estimates.
@@ -189,7 +190,10 @@ function reportedTokens(usage: ContextMessage['usage']) {
 		usage.predicted_n,
 		usage.output_tokens
 	];
-	if (input.some(validCounter) && output.some(validCounter)) return getUsageTokenCount(usage);
+	if (input.some(validCounter) && output.some(validCounter)) {
+		const count = getUsageTokenCount(usage);
+		if (Number.isSafeInteger(count) && count > 0) return count;
+	}
 	return validCounter(usage.total_tokens) ? Number(usage.total_tokens) : 0;
 }
 

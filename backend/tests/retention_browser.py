@@ -17,7 +17,7 @@ from unittest.mock import patch
 
 import httpx
 from playwright.sync_api import expect, sync_playwright
-from retention_model import ANSWER, MODEL, WINDOW, Handler
+from retention_model import ANSWER, MODEL, WINDOW, Handler, stream_deltas
 from retention_origin import use_request_origin
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -332,6 +332,33 @@ def check_context_window(browser, origin, password):
     expect(notice).to_have_count(0)
     meter.click()
     expect(page.get_by_text('1,000', exact=True)).to_be_visible()
+    page.keyboard.press('Escape')
+
+    # The next model request must use the summary and the retained reply. The UI
+    # should continue to show every original message after a reload.
+    continued = Event()
+
+    def check_request(messages):
+        system = ' '.join(str(m.get('content')) for m in messages if m.get('role') == 'system')
+        history = ' '.join(str(m.get('content')) for m in messages if m.get('role') != 'system')
+        if (
+            '[CONVERSATION SUMMARY]' in system
+            and ANSWER in system
+            and 'Check context usage for turn' not in history
+            and ANSWER in history
+            and 'Continue from the summary' in history
+        ):
+            continued.set()
+        yield from stream_deltas(messages)
+
+    with patch('retention_model.stream_deltas', check_request):
+        editor.fill('Continue from the summary')
+        editor.press('Enter')
+        expect(page.get_by_text(ANSWER, exact=True)).to_have_count(3, timeout=30000)
+        expect(compact).to_be_enabled(timeout=15000)
+    assert continued.is_set(), 'The provider did not receive the compacted branch'
+    assert original.keys() <= saved_messages().keys()
+    meter.click()
     button('Edit display limit').click()
     page.get_by_role('button', name='Use automatic size').click()
     expect(button('Set display limit')).to_be_visible()
@@ -383,7 +410,7 @@ def check_http_stream(browser, origin, password, *, polling):
     assert not page.evaluate('window.isSecureContext')
     finish = Event()
 
-    def paused_reply():
+    def paused_reply(messages):
         yield {'role': 'assistant'}
         for part in ('Test ', 'reply ', 'in progress', '.'):
             yield {'content': part}
