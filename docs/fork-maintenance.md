@@ -1,6 +1,6 @@
 # Maintaining the retention fork
 
-**17 December 2026 · Development and local evaluation are supported. Production promotion is on hold.**
+**18 December 2026 · Development and local evaluation are supported. Production promotion is on hold.**
 
 Use [the Docker guide](retention-arm64.md) to start the isolated build. The
 [retention policy](data-retention.md) describes the scope of deletion and the
@@ -9,20 +9,28 @@ The latter uses synthetic records, an offline model and forced dry-run.
 
 ## Release baseline
 
-The fork integrates [Open WebUI v0.14.1](https://github.com/open-webui/open-webui/releases/tag/v0.14.1)
-at `1a60bc562b5f002cefe136332f30d54bfefac7c5`. The previous supported official
-image is v0.14.0. [release.env](../deploy/retention/release.env) pins both
-multi-platform image digests, commit IDs and database heads. The Docker helper
+The fork integrates [Open WebUI v0.14.2](https://github.com/open-webui/open-webui/releases/tag/v0.14.2)
+at `e18db2e4badac10eb50c219483694b6cccf1faea`. [release.env](../deploy/retention/release.env)
+pins the image digests, commit IDs and database heads for v0.14.0, v0.14.1
+and v0.14.2. The Docker helper
 checks the selected platform and image revision. The application version stays
 aligned with upstream. Record the full fork revision, image ID, base digest,
 lockfile checksums and test reports together before any deployment.
 
-The release includes security fixes and changes how folder members see
-previously saved memories, new notes and automation runs. Review folder
+**Plan for a new browser sign-in.** v0.14.2 uses HTTP-only cookies and short-lived
+access tokens. Set the canonical WebUI URL to the browser's actual origin,
+including scheme and port. Check any saved URL in Admin Settings before changing
+hosts. A persisted value can override the environment. Preserve the signing
+key, test refresh after a restart and check native bearer clients separately.
+Use separate browser profiles for services sharing a hostname. [Cookies can
+cross ports](https://datatracker.ietf.org/doc/html/rfc6265#section-8.5).
+
+When upgrading from v0.14.0, also review v0.14.1's changes to folder members'
+access to previously saved memories, new notes and automation runs. Review folder
 membership and sensitive content **before either an official or a fork upgrade**.
 Test a writer, a read-only member and a nonmember. Check model identifiers,
-archived accounts and configured integrations. If an official deployment is
-still on v0.14.0, arrange its security update independently of this fork.
+archived accounts and configured integrations. Both newer releases contain
+security fixes. Plan the official service's security updates independently.
 Use a coordinated offline backup. See the [SQLite backup fix](https://github.com/open-webui/open-webui/pull/36498).
 
 ### What the thousands of errors mean
@@ -30,12 +38,12 @@ Use a coordinated offline backup. See the [SQLite backup fix](https://github.com
 The failing `npm run check` runs Svelte and TypeScript static analysis.
 Individual diagnostics are separate from failed test cases. The original
 v0.14.0 checkout and original retention branch each produced 5,464 errors
-and 197 warnings. The next baseline increased with the official release.
+and 197 warnings. v0.14.1 produced 5,577 errors and 199 warnings.
 
 | Node 22 check    | Errors | Warnings | Files with diagnostics | Frontend tests |
 | ---------------- | -----: | -------: | ---------------------: | -------------: |
-| Official v0.14.1 |  5,577 |      199 |                    323 |              4 |
-| Retention fork   |  5,577 |      199 |                    323 |              8 |
+| Official v0.14.2 |  5,563 |      210 |                    328 |              4 |
+| Retention fork   |  5,563 |      210 |                    328 |              8 |
 
 `make fork-lint` runs both checkouts with their own locks. It compares
 severity, source file, column, diagnostic text, source excerpt and occurrence
@@ -47,33 +55,18 @@ does not make the entire project type-correct.
 
 ### What the fork owns
 
-- Keep the [retention migration](../backend/open_webui/migrations/versions/ea4b7f019d32_data_retention.py) and the [merge revision](../backend/open_webui/migrations/versions/ce255f3d9fbf_merge_retention.py). The original clean Git merge produced **two Alembic heads** and could not start. The merge revision joins `ea4b7f019d32` to `7d2f4b9c1e60` without rewriting either history.
+- Preserve the [retention migration](../backend/open_webui/migrations/versions/ea4b7f019d32_data_retention.py) and [v0.14.1 merge](../backend/open_webui/migrations/versions/ce255f3d9fbf_merge_retention.py). The [v0.14.2 merge](../backend/open_webui/migrations/versions/94904daed80b_merge_nonce_and_retention.py) joins the upstream nonce revision `a8c3e5f2d917` and previous fork `ce255f3d9fbf` into one head, `94904daed80b`. Both merges preserve deployed revision IDs.
 - Keep the dry-run lock, admin/API checks, ordered attachment retries, active-chat protection, reference rechecks, provider timeouts and database concurrency tests. Avoid holding SQLite's writer lock over remote calls. Preserve the journal and the ordinary chat deletion behavior when integrating upstream changes.
 - Maintain [English and German retention strings](../src/lib/i18n/retention.ts) with locale fallback and checks for upstream overrides. Keep generated catalogs clean.
 - Keep [the fork lifecycle](../deploy/retention/manage.py) and [PR checks](../.github/workflows/fork.yaml) separate from the inherited Compose deployment. The PR workflow uses read-only repository permissions. Inherited registry, GitHub Release and PyPI publication jobs on this branch require the upstream repository. Review workflow changes before each merge and before publishing any tags.
 
 ## Backports and watch list
 
-The following fixes are on upstream `dev`. They are carried here as individual
-patches against v0.14.1. On the first official release that includes each
-one, confirm the implementation and retain its regression test. Avoid
-reapplying a patch already included by upstream.
-
-An uncommitted merge rehearsal against upstream `dev` at
-[`32476a1ca`](https://github.com/open-webui/open-webui/commit/32476a1ca2615d46fa7fb379ac086a852b97f0f1)
-produced two conflicts, both for the transformers pin in
-`backend/requirements.txt` and `pyproject.toml`. Keeping 5.10.4 in that
-rehearsal preserved the lockfiles and one migration head. All 21 backend
-cases passed on each database in the temporary tree. Re-evaluate the newer
-official pins on the actual release.
-
-A second rehearsal at
-[`985befa77`](https://github.com/open-webui/open-webui/commit/985befa77d657a1819c597ffbf0d9121e43bd8ab)
-also touched `ShareChatModal.svelte`. That snapshot uses cookies for browser
-sessions. When this lands in a release, use its session helper in the
-retention client. Test sign-in through the browser, keep the same origin
-across restarts and check native bearer authentication separately. The
-v0.14.1 branch keeps its existing authentication contract.
+The release incorporates the six earlier backports listed below. Keep their
+regression tests. The merge took the official share dialog and updated the
+retention client to use the same session helper. The fork retains its tested
+transformers 5.10.4 pin in both Python manifests and the CPU dependency locks.
+Revisit those pins on each release.
 
 | Patch                                                                                                                         | Local reason and check                                                                                                                                        |
 | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -83,14 +76,15 @@ v0.14.1 branch keeps its existing authentication contract.
 | [#36545](https://github.com/open-webui/open-webui/pull/36545)                                                                 | Saving one sender's snapshot dropped a concurrent canvas edit. Merge real document updates and check both edits survive.                                      |
 | [#36594](https://github.com/open-webui/open-webui/pull/36594)                                                                 | A writer could choose sharing on a subfolder owned by someone else. Verify ordinary creation succeeds and the sharing override is denied.                     |
 
-The fork also carries a local fix for [#36624](https://github.com/open-webui/open-webui/issues/36624).
-A streamed answer quoting a reasoning marker in Markdown code could be saved
-partly as reasoning, hiding the rest of the answer after reload. The fix
-checks code spans and fenced blocks for default markers. It preserves
-explicit model settings and existing history. The browser test checks
-literal examples followed by genuine reasoning in one saved answer.
-Compare the next official parser against these cases and retire the local
-patch when they pass upstream.
+Three changes still need comparison with the next official release.
+
+- [#36624](https://github.com/open-webui/open-webui/issues/36624) is partially addressed in v0.14.2. Multi-backtick code and quoted and genuine markers arriving in a single delta still triggered incorrect saved replies in the original release. Keep the fork's incremental matcher for default reasoning tags. Verify code spans, quoted fences, every split point and the saved answer after reload.
+- [#36702](https://github.com/open-webui/open-webui/pull/36702) restores streaming on plain HTTP with WebSockets disabled. The fork further limits the fallback to HTTP GET polling with the browser header and no Origin or Fetch Metadata site header. Keep the cross-origin rejection tests. Chromium must render a partial reply while the final chunk is held back.
+- [#36704](https://github.com/open-webui/open-webui/pull/36704) releases the plain HTTP tab lock on page exit. Closing a tab during renewal otherwise stalled the next page for 15 seconds. Check that the other tab can renew and remain signed in.
+
+The two PRs are separate cherry-picks beyond the release tag. Remove redundant
+code once the official implementation passes the same tests. Keep origin
+validation and HTTP-only session cookies enabled.
 
 Keep inactive integrations out of the default profile. If using Entra SCIM,
 qualify [group membership preservation](https://github.com/open-webui/open-webui/pull/36560)
@@ -135,7 +129,7 @@ git status --short --branch
 make fork-sync-check
 ```
 
-To select a specific tag, run `make fork-sync-check VERSION=v0.14.1`.
+To select a specific tag, run `make fork-sync-check VERSION=v0.14.2`.
 The preview fetches the tag from the official repository. It lists overlapping
 paths and migrations, simulates a merge of committed HEAD and checks the
 prospective Alembic graph. It leaves local source files and the branch
@@ -149,7 +143,7 @@ git diff --stat "$VERSION"..HEAD
 docker buildx imagetools inspect "ghcr.io/open-webui/open-webui:$VERSION"
 ```
 
-1. Review the changelog and upstream diff. Verify release provenance, image digest and OCI revision. Move the old official pins to `PREVIOUS_*` in `release.env`, then update `UPSTREAM_*` and `FORK_HEAD`. Keep the previous deployed fork image and matching snapshots separately.
+1. Review the changelog and upstream diff. Verify release provenance, image digest and OCI revision. Move the old official pins to `PREVIOUS_*` and the old fork head to `PREVIOUS_FORK_HEAD` in `release.env`, then update `UPSTREAM_*` and `FORK_HEAD`. Keep `LEGACY_*` aligned with any older deployed release. Keep the previous deployed fork image and matching snapshots separately.
 2. Check both migration histories. If they diverge, add a new explicit merge revision after reviewing data operations on both branches. Preserve deployed revision IDs. Update migration fixtures for the old official release, previous fork, new official release and clean install. Recheck uploaded objects, shared grants, model metadata and all newly introduced reference tables.
 3. Review the npm, Python, CPU wheel and Pyodide inputs, image build stages, default security settings and inherited workflows. Compare patch IDs with upstream. Resolve superseded backports and regenerate locks and third-party notices. Commit the intended build and test inputs.
 4. Run all checks below and review every failure. Keep the branch out of production while any blocking condition remains. Merge accepted integrations back into `fork/stable` with history intact. Rebuild and recheck the actual final commit. Never rebase a published stable branch or publish upstream-style `v*` tags from the fork.
@@ -158,10 +152,13 @@ docker buildx imagetools inspect "ghcr.io/open-webui/open-webui:$VERSION"
 make fork-check
 make fork-lint
 make fork-test
-make fork-up
-make fork-smoke
 make fork-audit
 ```
+
+These checks use disposable projects. To change the long-running trial,
+first [back up its volume](retention-arm64.md#back-up-the-development-volume),
+then start the desired profile and run `make fork-smoke`. Record a new test
+window when changing the build under evaluation.
 
 ## What the qualification covers
 
@@ -170,13 +167,14 @@ Destructive-path tests run only on disposable fixtures. The isolated suite
 covers SQLite and PostgreSQL on a private Unix socket, local files, Moto S3,
 in-memory Qdrant, protection rules, retries, expired workers and a preview
 with 501 chats and 101 attachments during concurrent writes. Chromium tests
-the admin policy, worker coordination, browser sign-in, model selection,
-streaming and saved chat reload. An offline MiniLM and embedded
+the admin policy, worker coordination, HTTP-only cookies, session renewal
+after restart, sign-out, model selection, streaming with and without
+WebSockets, interrupted tab renewal and saved chat reload. An offline MiniLM and embedded
 Chroma test verifies that deleting a per-file vector leaves an identical ID
 in a knowledge collection intact.
 
-Two temporary Compose projects exercise upgrades from each pinned official
-image. They check sign-in, member and nonmember access, pins, streamed chat
+Three temporary Compose projects exercise upgrades from v0.14.0, v0.14.1
+and v0.14.2. They check sign-in, member and nonmember access, pins, streamed chat
 with a model fixture, shares, file retrieval, a restart, manual and scheduled
 simulations, and ordinary deletion. Each preview should identify two chats
 and one nine-byte file, with zero retained content removed. Each rehearsal

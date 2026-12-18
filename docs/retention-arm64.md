@@ -5,6 +5,11 @@ and evaluation. Its default address is **http://127.0.0.1:3001**. The account,
 chats, uploads and model responses are synthetic. Retention deletion is locked
 off. An existing Open WebUI service can keep running on port 3000.
 
+**Use a separate browser profile for the trial.** The v0.14.2 browser uses
+HTTP-only cookies. Two services on the same host can overwrite one another's
+cookies even when the ports differ. Expect to sign in again after the upgrade.
+Use a unique hostname and HTTPS for a deployment with real data.
+
 Use Linux, Git 2.38 or newer, Make, Python 3.11 or newer, a local Docker Engine
 with BuildKit and a recent Docker Compose plugin supporting `up --wait`.
 The full CPU image has been tested on Linux ARM64 on DGX Spark. The locks
@@ -33,7 +38,7 @@ commands. Port 3000 is reserved.
 
 1. Select `offline-test-model`. The OpenAI-compatible test service always returns a short synthetic response. It supports streaming and needs no API key.
 2. Open **Settings → Admin → Database → Data retention policy** or [go directly to the page](http://127.0.0.1:3001/settings/admin/database). On the unchanged fixture the preview identifies two chats and one 9-byte file. It leaves them in place. The scheduled job defaults to 03:00 Europe/Berlin.
-3. Run `make fork-smoke`. It checks the migration revision, login, admin access, forced dry-run, model list and streamed response. It leaves the policy and saved chat history alone.
+3. Run `make fork-smoke`. It checks the migration revision, login, admin access, forced dry-run, model list and streamed response. It leaves the policy and saved chat history alone. It recognizes the previous v0.14.1 trial and reports which release it checks.
 
 `make fork-up` builds or reuses the image identified by the Git commit,
 initializes a fresh labeled data volume from the pinned official image on
@@ -42,6 +47,13 @@ starts reuse the data. Unexpected volumes or Compose projects cause a refusal.
 The test service uses its own secret key. The WebUI and model fixture use an
 internal network. Only a proxy publishes a port. These commands do not start
 the root Compose project or read its `.env`.
+
+If a v0.14.1 trial is already running, building and testing v0.14.2 will leave
+it running. Keep the matching checkout for live UI development against the
+old backend. The login protocols differ. Before running `make fork-up`,
+`make fork-lan` or another start command on a new release, **stop and back up
+the trial** as described below. Startup migrates the existing volume. Use a
+freshly restored snapshot for any rollback to the old image.
 
 ## Everyday development
 
@@ -54,15 +66,15 @@ the root Compose project or read its `.env`.
 | `make fork-ui`                        | With the backend running, use Vite at http://127.0.0.1:5173. Changes under `src` reload from a read-only mount. Stop it with Ctrl+C. Restart it for configuration or package changes. |
 | `make fork-build`                     | Build the committed application without starting any services. Record the printed tag, image ID and source fingerprint.                                                               |
 | `make fork-lint`                      | Check dependency locks and notices, formatting, localization, Ruff, Vitest and the difference from upstream Svelte diagnostics.                                                       |
-| `make fork-test`                      | Run the isolated integration and browser suites and both upgrade and rollback rehearsals. This can run while the development stack is up.                                             |
+| `make fork-test`                      | Run isolated database, browser and vector tests and three official upgrade and rollback rehearsals. The development stack can stay up.                                                |
 | `make fork-audit`                     | Scan the locked npm graph and the application image. A failed gate blocks promotion. Review `artifacts/retention/review.txt` and the JSON reports.                                    |
-| `make fork-sync-check`                | Find the newest stable tag and preview the Git merge and migration heads. Set `VERSION=v0.14.1` for a specific tag.                                                                   |
+| `make fork-sync-check`                | Find the newest stable tag and preview the Git merge and migration heads. Set `VERSION=v0.14.2` for a specific tag.                                                                   |
 
 Use the `fork-` commands in this guide. Plain `make`, `make install` and the
 root Compose files use the inherited upstream deployment and may start other
 services. The build context contains selected Git paths. Keep secrets,
 generated data and credentials outside the checkout. The release tag has the
-form `open-webui-retention:0.14.1-<12-character-commit>`. An edited development
+form `open-webui-retention:0.14.2-<12-character-commit>`. An edited development
 snapshot gets an extra `-dev-<fingerprint>` suffix. The UI displays the browser
 build fingerprint. The OCI revision records the Git commit.
 
@@ -118,6 +130,12 @@ subnet. Run `make fork-lan`. This publishes a second HTTP listener on that
 address with a source subnet check. Confirm the firewall and actual client
 source addresses before use. HTTP provides no transport encryption. Return
 to loopback with `make fork-up`. The LAN option always uses the offline model.
+
+Use the configured IP and port in the browser. At startup the helper aligns
+`webui.url` in the labeled synthetic database with the selected address so
+that a previous loopback or LAN address cannot prevent sign-in. It leaves
+other saved settings alone. Run `make fork-smoke` after switching. The
+v0.14.2 check includes a browser renewal request from the configured origin.
 
 ## Troubleshooting
 

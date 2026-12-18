@@ -120,7 +120,9 @@ external cron job or queue service is required.
 ## Admin API
 
 All routes use the prefix `/api/v1/admin/data-retention` and the normal administrator
-session or bearer authentication. Write requests use JSON. Cross-site browser
+session or bearer authentication. On v0.14.2 the browser sends same-origin
+HTTP-only cookies. Only a native session supplies a bearer token to the UI.
+Write requests use JSON. Cross-site browser
 writes are rejected. Job endpoints return 202 and an ID. Poll status or the job endpoint.
 
 | Method | Route                    | Request or result                                                                                                           |
@@ -174,6 +176,8 @@ Run Alembic upgrade through the usual application startup with one migration
 leader before scaling out. Revision `ea4b7f019d32` follows `3b7e1c9a5f20`
 and creates three retention tables and a chat-file lookup index. The
 `ce255f3d9fbf` merge joins this branch to the v0.14.1 head `7d2f4b9c1e60`.
+The v0.14.2 merge `94904daed80b` joins the previous fork to the upstream
+nonce revision `a8c3e5f2d917`. Neither merge rewrites retention data.
 Check for exactly one head. An older Alembic tree may reject an unknown
 revision on startup. For rollback, restore a coordinated pre-upgrade
 snapshot of all affected stores and keys before starting the matching old
