@@ -77,6 +77,7 @@ from open_webui.models.retention import Policy, RetentionFile, RetentionJob, Ret
 from open_webui.models.shared_chats import SharedChat
 from open_webui.models.users import User
 from open_webui.storage import provider
+from open_webui.utils import context_compaction as compaction
 from open_webui.utils import retention as service
 from open_webui.utils import retention_resources as resources
 from open_webui.utils.auth import get_current_user
@@ -87,6 +88,36 @@ DAY = 86400
 
 def uid():
     return str(uuid4())
+
+
+class ContextWindowTests(unittest.IsolatedAsyncioTestCase):
+    async def test_manual_mode_disables_automatic_splits_and_preserves_a_summary(self):
+        messages = [
+            {'id': str(i), 'role': 'user' if i % 2 == 0 else 'assistant', 'content': 'sample words'} for i in range(6)
+        ]
+        options = {'enable': True, 'token_threshold': 2, 'token_cap': 20, 'retention_percentage': 40}
+        metadata = {'params': {'compact_token_threshold': 1}}
+        with patch.object(compaction, '_load_config', AsyncMock(return_value=options)):
+            with patch.object(compaction, 'CONTEXT_COMPACTION_MANUAL_ONLY', False):
+                self.assertTrue((await compaction.split_messages(messages, metadata)).compacted)
+            with patch.object(compaction, 'CONTEXT_COMPACTION_MANUAL_ONLY', True):
+                self.assertEqual(compaction._resolve_token_threshold(2, 20, metadata), 0)
+                split = await compaction.split_messages(messages, metadata)
+                self.assertEqual(split.compacted, [])
+                self.assertEqual(split.messages, messages)
+                messages[3].update(contextSummary='saved summary', usage={'prompt_tokens': 100})
+                split = await compaction.split_messages(messages, metadata)
+                self.assertEqual(split.compacted, [])
+                self.assertEqual(split.summary, 'saved summary')
+                self.assertEqual([m['id'] for m in split.messages], ['3', '4', '5'])
+                self.assertNotIn('usage', split.messages[0])
+                self.assertIn('usage', messages[3])
+
+    async def test_disabled_compaction_does_not_invoke_a_model(self):
+        with patch.object(compaction, '_load_config', AsyncMock(return_value={'enable': False})):
+            result = await compaction.compact_chat_branch(None, None, None, 'model', {})
+            self.assertFalse(result['compacted'])
+            self.assertEqual(result['reason'], 'disabled')
 
 
 class BatchTests(unittest.IsolatedAsyncioTestCase):

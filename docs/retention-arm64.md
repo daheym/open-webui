@@ -5,6 +5,10 @@ and evaluation. Its default address is **http://127.0.0.1:3001**. It starts with
 synthetic accounts, chats, uploads and an offline model. Retention deletion
 is locked off. An existing Open WebUI service can keep running on port 3000.
 
+The [context window](context-window.md) warns before a prompt fills the
+selected model's window. This stack allows manual compaction in saved chats
+and keeps automatic summaries off.
+
 **Use a separate browser profile for the trial.** The v0.14.2 browser uses
 HTTP-only cookies. Two services on the same host can overwrite one another's
 cookies even when the ports differ. Expect to sign in again after the upgrade.
@@ -103,10 +107,10 @@ the [coordinated recovery procedure](fork-maintenance.md#cutover-and-recovery).
 Choose the listener and model explicitly. Each command reuses the same
 development volume and may briefly interrupt the trial.
 
-| Browser access | Offline model | Local OpenAI-compatible provider |
-| --- | --- | --- |
-| Loopback | `make fork-up` | `make fork-model` |
-| Loopback and trusted LAN | `make fork-lan` | `make fork-lan-model` |
+| Browser access           | Offline model   | Local OpenAI-compatible provider |
+| ------------------------ | --------------- | -------------------------------- |
+| Loopback                 | `make fork-up`  | `make fork-model`                |
+| Loopback and trusted LAN | `make fork-lan` | `make fork-lan-model`            |
 
 Use Docker Compose with support for `interface_name` and `!override`. Supply
 the provider's Docker network, service and model ID in place of these

@@ -216,6 +216,7 @@
 			searchKeys: [
 				'settings.personal.general.themeColors.background',
 				'settings.personal.general.themeColors.text',
+				'Context window',
 				...($i18n.dir($i18n.language) === 'rtl'
 					? ['Layout direction', 'Right to left', 'Left to right']
 					: [])

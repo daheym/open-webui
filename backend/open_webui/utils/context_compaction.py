@@ -7,7 +7,9 @@ from dataclasses import dataclass
 from itertools import takewhile
 from typing import Any
 
+from fastapi import HTTPException
 from fastapi.responses import JSONResponse
+from open_webui.config import CONTEXT_COMPACTION_MANUAL_ONLY
 from open_webui.models.chats import Chats
 from open_webui.models.config import Config
 from open_webui.utils.chat_id import is_saved_chat_id
@@ -267,6 +269,10 @@ def _clamp_retention_percentage(value: Any) -> int:
 
 
 def _resolve_token_threshold(global_threshold: int, global_cap: int, metadata: dict) -> int:
+    # Zero skips automatic splits, including inside tool loops. Existing summary
+    # checkpoints still apply and explicit requests still use compact_chat_branch.
+    if CONTEXT_COMPACTION_MANUAL_ONLY:
+        return 0
     configured_threshold = _parse_positive_int((metadata.get('params') or {}).get('compact_token_threshold'))
     return min(configured_threshold or global_threshold, global_cap)
 
@@ -478,6 +484,8 @@ async def _generate_summary(
     context_compaction_model = task_config.get('chat.context_compaction.model')
     compaction_model_id = context_compaction_model if context_compaction_model in models else model_id
     if compaction_model_id not in models:
+        if CONTEXT_COMPACTION_MANUAL_ONLY:
+            raise HTTPException(status_code=503, detail='No available model for context compaction')
         raise ValueError('No available model for context compaction')
 
     summary_prompt_template = summary_prompt_template.strip() or DEFAULT_CONTEXT_COMPACTION_PROMPT
@@ -576,6 +584,10 @@ async def _generate_summary(
     text = _response_text(response).strip()
     if text:
         return text
+
+    # In manual-only mode a failed model call must leave the previous checkpoint intact.
+    if CONTEXT_COMPACTION_MANUAL_ONLY:
+        raise HTTPException(status_code=502, detail='No model summary was returned. Context is unchanged.')
 
     parts = [summary] if summary else []
     for message in compacted:

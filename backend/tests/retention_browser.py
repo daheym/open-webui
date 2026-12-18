@@ -17,7 +17,7 @@ from unittest.mock import patch
 
 import httpx
 from playwright.sync_api import expect, sync_playwright
-from retention_model import ANSWER, MODEL, Handler
+from retention_model import ANSWER, MODEL, WINDOW, Handler
 from retention_origin import use_request_origin
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -67,6 +67,10 @@ def isolated_server(root, model_url, listener=None, *, polling=False):
             OPENAI_API_BASE_URL=model_url,
             OPENAI_API_KEY='synthetic',
             ENABLE_OLLAMA_API='false',
+            ENABLE_CONTEXT_COMPACTION='true',
+            CONTEXT_COMPACTION_MANUAL_ONLY='true',
+            # Deliberately cross this threshold in an ordinary two-turn chat.
+            CONTEXT_COMPACTION_TOKEN_THRESHOLD='5',
             VECTOR_DB='chroma',
             OFFLINE_MODE='true',
             USE_SLIM_DOCKER='true',
@@ -257,6 +261,94 @@ def check_chat(browser, origin, password):
     print('Browser sign-in, model selection, streaming and saved chat reload passed.', flush=True)
 
 
+def check_context_window(browser, origin, password):
+    page, errors = sign_in(browser, origin, password)
+    meter = page.locator('[data-context-window]')
+    notice = page.locator('[data-context-warning]')
+    compact = page.get_by_role('button', name='Compact context', exact=True)
+    editor = page.locator('#chat-input')
+
+    def button(name):
+        return page.get_by_role('button', name=name, exact=True)
+
+    def saved_messages():
+        chat_id = page.url.split('/c/')[1].split('?')[0]
+        return page.request.get('/api/v1/chats/' + chat_id).json()['chat']['history']['messages']
+
+    features = page.request.get('/api/config').json()['features']
+    assert features['enable_context_compaction'] and features['context_compaction_manual_only']
+    expect(meter).to_have_text('0%')
+    expect(compact).to_have_count(0)
+    meter.click()
+    expect(page.get_by_text(f'{WINDOW:,}', exact=True).first).to_be_visible()
+    button('Set display limit').click()
+    field = page.get_by_role('spinbutton', name='Custom display limit')
+    field.fill('0')
+    expect(button('Apply')).to_be_disabled()
+    field.fill('1000')
+    with page.expect_response('**/users/user/settings/update') as saved:
+        field.press('Enter')
+    assert saved.value.ok
+    expect(button('Edit display limit')).to_be_visible()
+    page.keyboard.press('Escape')
+
+    with patch('retention_model.USAGE', {'prompt_tokens': 800, 'completion_tokens': 20, 'total_tokens': 820}):
+        for turn in (1, 2):
+            editor.fill(f'Check context usage for turn {turn}')
+            editor.press('Enter')
+            expect(page.get_by_text(ANSWER, exact=True)).to_have_count(turn, timeout=30000)
+            expect(compact).to_be_enabled(timeout=15000)
+            expect(meter).to_have_text('82%')
+            expect(notice).to_have_attribute('data-context-warning', 'warning')
+            expect(notice).to_contain_text('180 tokens left')
+    original = saved_messages()
+    assert len(original) == 4 and not any(message.get('contextSummary') for message in original.values())
+    editor.fill('a' * 720)
+    expect(notice).to_have_attribute('data-context-warning', 'full')
+    expect(notice).to_contain_text('4 tokens over the limit')
+    editor.fill('Keep this draft')
+    page.set_viewport_size({'width': 360, 'height': 780})
+    expect(notice).to_have_attribute('data-context-warning', 'warning')
+    for control in (meter, compact, page.locator('#send-message-button')):
+        expect(control).to_be_in_viewport()
+    # A model failure must not save a truncated transcript as the new context.
+    with patch('retention_model.ANSWER', ''), page.expect_response('**/compact', timeout=30000) as failed:
+        compact.click()
+    assert failed.value.status == 502
+    expect(compact).to_be_enabled()
+    assert not any(message.get('contextSummary') for message in saved_messages().values())
+    expect(editor).to_contain_text('Keep this draft')
+    with page.expect_response('**/compact', timeout=30000) as response:
+        compact.click()
+    assert response.value.ok and response.value.json()['compacted']
+    expect(notice).to_have_count(0)
+    expect(editor).to_contain_text('Keep this draft')
+    after = saved_messages()
+    assert original.keys() == after.keys()
+    assert sum(bool(message.get('contextSummary')) for message in after.values()) == 1
+    page.set_viewport_size({'width': 1180, 'height': 780})
+    page.reload(wait_until='domcontentloaded')
+    expect(compact).to_be_enabled(timeout=30000)
+    expect(notice).to_have_count(0)
+    meter.click()
+    expect(page.get_by_text('1,000', exact=True)).to_be_visible()
+    button('Edit display limit').click()
+    page.get_by_role('button', name='Use automatic size').click()
+    expect(button('Set display limit')).to_be_visible()
+    button('Display settings').click()
+    display = page.get_by_role('combobox', name='Show in composer')
+    for mode in ('hidden', 'percent'):
+        with page.expect_response('**/users/user/settings/update') as change:
+            display.select_option(mode)
+        assert change.value.ok and change.value.json()['ui']['contextWindowDisplay'] == mode
+        expect(display).to_be_enabled()
+    button('Back').click()
+    expect(meter).to_be_visible()
+    assert not errors, errors[:2]
+    page.context.close()
+    print('Context window, warning, draft, display preferences and manual-only compaction passed.', flush=True)
+
+
 def check_interrupted_refresh(page):
     # Upstream #36703. Stop a second tab before it sends its request so it
     # cannot rotate the cookie. A closed tab must release its storage lock.
@@ -304,9 +396,11 @@ def check_http_stream(browser, origin, password, *, polling):
             page.locator('#chat-input').fill('Test a streamed reply')
             page.locator('#chat-input').press('Enter')
             expect(page.get_by_text('Test reply in progress').first).to_be_visible(timeout=15000)
+            expect(page.locator('[data-context-compact]')).to_be_disabled()
         finally:
             finish.set()
         expect(page.get_by_text('Test reply in progress. Finished.').first).to_be_visible(timeout=15000)
+    expect(page.locator('[data-context-compact]')).to_be_enabled(timeout=15000)
     assert len(sockets) == (0 if polling else 1), len(sockets)
     transport = 'polling' if polling else 'WebSocket'
     print(f'Plain HTTP {transport} streamed a partial reply and then completed.', flush=True)
@@ -398,6 +492,7 @@ def run():
             context.close()
             print('Cookie renewal after restart, retention history and sign-out passed.', flush=True)
             check_chat(browser, origin, password)
+            check_context_window(browser, origin, password)
             # Reuse the same database through a second listener, as the Docker profiles do.
             use_request_origin(root / 'test.db')
             check_http_stream(browser, origin.replace('127.0.0.1', 'retention.test'), password, polling=False)

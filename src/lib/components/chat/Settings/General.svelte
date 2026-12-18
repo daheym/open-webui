@@ -9,11 +9,12 @@
 
 	const i18n: any = getContext('i18n');
 
+	import ContextWindowSettings from './ContextWindowSettings.svelte';
 	import InterfaceSettings from '$lib/components/common/InterfaceSettings.svelte';
 	import UserSettingRow from './UserSettingRow.svelte';
 	import UserSettingSection from './UserSettingSection.svelte';
 	import SettingsSelect from '$lib/components/common/SettingsSelect.svelte';
-	export let saveSettings: Function;
+	export let saveSettings: (value: Record<string, any>) => Promise<void>;
 	export let personalSettingsValue: Record<string, any> = {};
 
 	// General
@@ -177,6 +178,7 @@
 		</UserSettingSection>
 
 		{#if canEditInterface}
+			<ContextWindowSettings {saveSettings} />
 			<div class="mt-8">
 				<InterfaceSettings bind:this={interfaceSettings} {saveSettings} {personalSettingsValue} />
 			</div>

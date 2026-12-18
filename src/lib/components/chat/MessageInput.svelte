@@ -2,7 +2,7 @@
 	import { getAccessToken } from '$lib/stores/session';
 	import { resolveMachineTarget } from '$lib/apis/machines';
 	import type { MachineContext } from '$lib/types';
-	import { estimateRequestTokens, getContextBreakdown } from '$lib/utils/contextUsage';
+	import { measureRequestTokens, getContextBreakdown } from '$lib/utils/contextUsage';
 	import { resolveLocalizedFunction } from '$lib/utils/localizedContent';
 	import { functions as localizedFunctions } from '$lib/stores';
 	import DOMPurify from 'dompurify';
@@ -138,6 +138,14 @@
 	import QueuedMessageItem from './MessageInput/QueuedMessageItem.svelte';
 	import TodoList from './Messages/ResponseMessage/TodoList.svelte';
 	import StatusDetails from './StatusDetails.svelte';
+	import ContextWindow from './MessageInput/ContextWindow.svelte';
+	import ContextWindowWarning from './MessageInput/ContextWindowWarning.svelte';
+	import {
+		contextMeter,
+		contextPreferences,
+		selectedWindows,
+		type ContextReading
+	} from '$lib/utils/contextWindow';
 	import { getChatContext } from '$lib/components/chat/context';
 	import { machineIdOf } from '$lib/utils/machines';
 
@@ -179,7 +187,8 @@
 	export let machineContext: MachineContext | null = null;
 	export let machineSelectionEnabled = true;
 	export let disabled = false;
-	export let contextUsage = null;
+	export let contextUsage: ContextReading | null = null;
+	export let compacting = false;
 	export let contextCompactionEnabled = false;
 	export let embedded = false;
 	export let autofocus = true;
@@ -226,7 +235,8 @@
 			generating);
 	const isActiveStore = writable(false);
 	$: isActiveStore.set(streaming);
-	$: canCompact = !!history?.currentId;
+	$: canCompact = contextCompactionEnabled && !!chatId && !!history?.currentId && !$temporary;
+	$: compactDisabled = Boolean(compacting || streaming || isActive || askUser?.show);
 	$: canSide =
 		($_user?.role === 'admin' ||
 			($_user?.role === 'user' && ($_user.permissions?.chat?.side_chat ?? false))) &&
@@ -595,20 +605,38 @@
 			return null;
 		}
 
-		const estimatedTokens = estimateRequestTokens(messages, system);
+		const reading = measureRequestTokens(messages, system);
+		const estimatedTokens = reading.tokens;
 
 		return {
-			tokens: estimatedTokens,
+			...reading,
 			estimated_tokens: estimatedTokens,
 			threshold: null,
 			percent: null,
-			breakdown: getContextBreakdown(messages, estimatedTokens),
-			source: 'estimated'
+			breakdown: getContextBreakdown(messages, estimatedTokens)
 		};
 	};
 
 	const statusContextUsage = writable<any>(null);
-	$: statusContextUsage.set(contextUsage ?? getLocalContextUsage(history, $settings?.system ?? ''));
+	$: statusContextUsage.set(
+		contextUsage ?? getLocalContextUsage(history, params?.system || $settings?.system || '')
+	);
+	$: preferences = contextPreferences($settings);
+	$: windows = selectedWindows(
+		selectedModelIds,
+		$models ?? [],
+		params?.num_ctx ?? $settings?.params?.num_ctx,
+		preferences.limits
+	);
+	$: meter = contextMeter(
+		windows,
+		$statusContextUsage,
+		prompt,
+		params?.system || $settings?.system || '',
+		preferences,
+		!!files?.length
+	);
+
 	const getCommand = () => {
 		const chatInput = document.getElementById(inputId);
 		let word = '';
@@ -1820,7 +1848,7 @@
 					i18n,
 					selectedMachineId,
 					machineSkills,
-					canCompact: () => !!history?.currentId && contextCompactionEnabled,
+					canCompact: () => canCompact,
 					compactDisabled: isActiveStore,
 					canStatus: () => !!history?.currentId,
 					canComments: () => canComments,
@@ -2292,6 +2320,10 @@
 							</div>
 						{/if}
 
+						{#if preferences.mode !== 'hidden' && meter.reading.level !== 'normal'}
+							<ContextWindowWarning value={meter.reading} />
+						{/if}
+
 						<div
 							id={inputId === 'chat-input' ? 'message-input-container' : `${inputId}-wrapper`}
 							data-composer-id={inputId}
@@ -2650,7 +2682,10 @@
 								</div>
 							</div>
 
-							<div class=" flex justify-between mt-0.5 mb-2 mx-0.5 max-w-full" dir="ltr">
+							<div
+								class="composer-controls flex justify-between mt-0.5 mb-2 mx-0.5 max-w-full"
+								dir="ltr"
+							>
 								<div class="ms-1 self-end flex items-center">
 									<InputMenu
 										bind:show={showInputMenu}
@@ -3080,6 +3115,15 @@
 								</div>
 
 								<div class="self-end flex space-x-1 me-1 min-w-0 gap-[0.03125rem]">
+									{#if preferences.mode !== 'hidden'}
+										<ContextWindow
+											context={meter}
+											onCompact={canCompact ? () => compactHandler() : undefined}
+											{compactDisabled}
+											{compacting}
+											modelAvailable={!!$models?.length}
+										/>
+									{/if}
 									{#if $models !== null}
 										<div
 											class="flex min-w-0 {showMachineSelector
@@ -3238,7 +3282,7 @@
 															? 'bg-base-1000 text-base-0 hover:bg-base-900 dark:bg-base-0 dark:text-base-1000 dark:hover:bg-base-100 '
 															: 'text-base-0 bg-base-200 dark:text-base-900 dark:bg-base-700 disabled'} transition rounded-full p-[0.3125rem] self-center"
 														type="submit"
-														disabled={prompt === '' && files.length === 0}
+														disabled={compacting || (prompt === '' && files.length === 0)}
 													>
 														<svg
 															xmlns="http://www.w3.org/2000/svg"
@@ -3278,6 +3322,10 @@
 {/if}
 
 <style>
+	.composer-controls {
+		container: composer-controls / inline-size;
+	}
+
 	.call-active {
 		box-shadow:
 			0 0 8px 2px rgb(0 0 0 / 0.25),

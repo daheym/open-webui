@@ -6,6 +6,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from uuid import uuid4
 
 MODEL = 'offline-test-model'
+WINDOW = 131072
+USAGE = None
 ANSWER = 'Synthetic reply. No inference service was contacted.'
 
 
@@ -28,7 +30,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == '/v1/models':
-            self.send({'object': 'list', 'data': [{'id': MODEL, 'object': 'model', 'created': 1, 'owned_by': 'local'}]})
+            self.send(
+                {
+                    'object': 'list',
+                    'data': [
+                        {'id': MODEL, 'object': 'model', 'created': 1, 'owned_by': 'local', 'max_model_len': WINDOW}
+                    ],
+                }
+            )
         else:
             self.send_error(404)
 
@@ -62,6 +71,9 @@ class Handler(BaseHTTPRequestHandler):
             chunk = {**base, 'object': 'chat.completion.chunk', 'choices': [choice]}
             self.wfile.write(('data: ' + json.dumps(chunk) + '\n\n').encode())
             self.wfile.flush()
+        if USAGE:
+            chunk = {**base, 'object': 'chat.completion.chunk', 'choices': [], 'usage': USAGE}
+            self.wfile.write(('data: ' + json.dumps(chunk) + '\n\n').encode())
         self.wfile.write(b'data: [DONE]\n\n')
 
 

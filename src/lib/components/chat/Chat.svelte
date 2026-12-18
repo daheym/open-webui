@@ -5,7 +5,14 @@
 	import type { AppLayoutContext, MachineContext } from '$lib/types';
 	import { setChatContext } from './context';
 	import {
-		estimateRequestTokens,
+		contextPreferences,
+		manualCompactionOnly,
+		selectedWindows,
+		tightestWindow,
+		type ContextReading
+	} from '$lib/utils/contextWindow';
+	import {
+		measureRequestTokens,
 		captureUsageCheckpoint,
 		getContextBreakdown
 	} from '$lib/utils/contextUsage';
@@ -404,8 +411,8 @@
 	} else {
 		selectedModelIds = selectedModels;
 	}
-	let serverContextUsage = null;
-	let contextUsage = null;
+	let serverContextUsage: ContextReading | null = null;
+	let contextUsage: ContextReading | null = null;
 
 	const normalizeSelectedModels = (modelIds: string[] = []) => {
 		if (
@@ -458,14 +465,6 @@
 		return Number.isFinite(threshold) && threshold > 0 ? threshold : null;
 	};
 
-	// Same source as ProviderDetails.svelte.
-	const getContextWindow = (modelId: string | undefined, models: Model[]) => {
-		// Provider fields are not on the Model type.
-		const model: any = models.find((item) => item.id === modelId);
-		const value = (model?.openai ?? model)?.context_length;
-		return Number.isSafeInteger(value) && value > 0 ? value : null;
-	};
-
 	const getContextUsage = (
 		chatHistory: typeof history,
 		system: string,
@@ -477,35 +476,45 @@
 		}
 
 		const messages = createMessagesList(chatHistory, chatHistory.currentId);
-		const estimatedTokens = estimateRequestTokens(messages, system);
+		const reading = measureRequestTokens(messages, system);
+		const estimatedTokens = reading.tokens;
 
 		return {
-			tokens: estimatedTokens,
+			...reading,
 			estimated_tokens: estimatedTokens,
 			threshold,
 			percent: threshold > 0 ? Math.max(0, Math.round((estimatedTokens / threshold) * 100)) : null,
 			breakdown: getContextBreakdown(messages, estimatedTokens),
-			context_window: contextWindow,
-			source: 'estimated'
+			context_window: contextWindow
 		};
 	};
 
-	$: contextThreshold = contextCompactionEnabled
-		? (getContextThreshold(
-				atSelectedModel?.id ?? selectedModels.find((id) => id),
+	$: contextThreshold =
+		contextCompactionEnabled && !manualCompactionOnly($config?.features)
+			? (getContextThreshold(
+					atSelectedModel?.id ?? selectedModels.find((id) => id),
+					$models ?? [],
+					params
+				) ??
+				serverContextUsage?.threshold ??
+				null)
+			: null;
+	$: contextWindow =
+		tightestWindow(
+			selectedWindows(
+				selectedModelIds,
 				$models ?? [],
-				params
-			) ??
-			serverContextUsage?.threshold ??
-			null)
-		: null;
-	$: contextWindow = getContextWindow(
-		atSelectedModel?.id ?? selectedModels.find((id) => id),
-		$models ?? []
-	);
+				params?.num_ctx ?? $settings?.params?.num_ctx,
+				contextPreferences($settings).limits
+			)
+		)?.capacity ?? null;
 	$: contextUsage =
-		getContextUsage(history, $settings?.system ?? '', contextThreshold, contextWindow) ??
-		(contextCompactionEnabled ? serverContextUsage : null);
+		getContextUsage(
+			history,
+			params?.system || $settings?.system || '',
+			contextThreshold,
+			contextWindow
+		) ?? (contextCompactionEnabled ? serverContextUsage : null);
 	$: embeddedHeaderTitle = embeddedTitle || $chatTitle || $i18n.t('Chat');
 
 	let selectedToolIds: string[] = [];
@@ -788,7 +797,14 @@
 		if (!$mobile && !$voiceCall) messageInput?.focus({ preventScroll: true });
 	};
 
-	let params = {};
+	let params: Record<string, unknown> & {
+		system?: string;
+		num_ctx?: number;
+		compact_token_threshold?: number;
+		stream_response?: boolean;
+		tool_approval_mode?: string;
+		stop?: string | string[];
+	} = {};
 	let chatVariables = {};
 	let showChatVariablesModal = false;
 	let loadedChatIdProp = '';
@@ -4817,7 +4833,13 @@
 			return;
 		}
 
-		if (!$chatId || !history?.currentId) {
+		if (
+			!$chatId ||
+			!history?.currentId ||
+			$temporaryChat ||
+			isShared ||
+			isTemporaryChatId($chatId)
+		) {
 			toast.message($i18n.t('No chat to compact'));
 			return;
 		}
@@ -6669,7 +6691,9 @@
 		{contextUsage}
 		queuedCount={messageQueue.length}
 		todoCount={chatTodos.length}
-		onCompact={contextCompactionEnabled && !streaming ? handleManualCompact : undefined}
+		onCompact={contextCompactionEnabled && !streaming && !compacting
+			? handleManualCompact
+			: undefined}
 		threads={$chatThreads ?? []}
 		onReload={chatThreads?.reload}
 		bind:show={showChatStatus}
@@ -7155,7 +7179,10 @@
 										{dropzoneId}
 										chatId={$chatId}
 										{contextUsage}
-										{contextCompactionEnabled}
+										contextCompactionEnabled={contextCompactionEnabled &&
+											!isShared &&
+											!$temporaryChat}
+										{compacting}
 										{embedded}
 										autofocus={!embeddedCollapsed && tabActive}
 										{onRecordedAudio}
@@ -7186,6 +7213,7 @@
 											showChatVariablesModal = true;
 										}}
 										on:submit={async (e) => {
+											if (compacting) return;
 											clearDraft(getDraftChatId());
 											if (e.detail || files.length > 0) {
 												await tick();
@@ -7288,7 +7316,10 @@
 										{dropzoneId}
 										chatId={$chatId}
 										{contextUsage}
-										{contextCompactionEnabled}
+										contextCompactionEnabled={contextCompactionEnabled &&
+											!isShared &&
+											!$temporaryChat}
+										{compacting}
 										{embedded}
 										autofocus={!embeddedCollapsed && tabActive}
 										{onRecordedAudio}
@@ -7319,6 +7350,7 @@
 											showChatVariablesModal = true;
 										}}
 										on:submit={async (e) => {
+											if (compacting) return;
 											clearDraft(getDraftChatId());
 											if (e.detail || files.length > 0) {
 												await tick();

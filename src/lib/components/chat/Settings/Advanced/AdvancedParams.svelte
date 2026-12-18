@@ -9,6 +9,7 @@
 	import { getContext } from 'svelte';
 	import type { Writable } from 'svelte/store';
 	import { config } from '$lib/stores';
+	import { manualCompactionOnly } from '$lib/utils/contextWindow';
 
 	const i18n = getContext<Writable<i18nType>>('i18n');
 
@@ -591,7 +592,7 @@
 		</div>
 	{/if}
 
-	{#if admin && $config?.features?.enable_context_compaction}
+	{#if admin && $config?.features?.enable_context_compaction && !manualCompactionOnly($config?.features)}
 		<div>
 			{@render defaultRow(
 				$i18n.t('settings.personal.general.parameters.contextCompactionThreshold.label'),

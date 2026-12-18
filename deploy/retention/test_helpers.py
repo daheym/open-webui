@@ -147,6 +147,8 @@ class Deployment(unittest.TestCase):
                 self.assertTrue(config['networks']['default']['internal'])
                 self.assertEqual(config['volumes']['data']['name'], stack.volume)
                 self.assertEqual(services['webui']['environment']['DATA_RETENTION_FORCE_DRY_RUN'], 'true')
+                self.assertEqual(services['webui']['environment']['ENABLE_CONTEXT_COMPACTION'], 'true')
+                self.assertEqual(services['webui']['environment']['CONTEXT_COMPACTION_MANUAL_ONLY'], 'true')
                 allowed = {'http://127.0.0.1:3001', 'http://127.0.0.1:5173'}
                 if lan:
                     allowed.add('http://10.1.2.3:3001')
@@ -182,6 +184,8 @@ class Deployment(unittest.TestCase):
                     self.assertTrue(config['networks']['default']['internal'])
                     self.assertEqual(webui['environment']['ENABLE_PERSISTENT_CONFIG'], 'false')
                     self.assertEqual(webui['environment']['RETENTION_EXTERNAL_MODEL'], 'true')
+                    self.assertEqual(webui['environment']['ENABLE_CONTEXT_COMPACTION'], 'true')
+                    self.assertEqual(webui['environment']['CONTEXT_COMPACTION_MANUAL_ONLY'], 'true')
                     self.assertEqual(webui['environment']['DATA_RETENTION_FORCE_DRY_RUN'], 'true')
                     self.assertNotIn('secrets', webui)
                     self.assertNotIn('ports', webui)

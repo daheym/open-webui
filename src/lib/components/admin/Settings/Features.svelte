@@ -19,6 +19,8 @@
 	import AdminSettingSaveButton from './AdminSettingSaveButton.svelte';
 	import { getChangedKeys } from '$lib/utils';
 	import { config } from '$lib/stores';
+	import { manualCompactionOnly } from '$lib/utils/contextWindow';
+	import { contextLabels } from '$lib/i18n/contextWindow';
 	import { isMachine } from '$lib/utils/machines';
 
 	export let saveHandler: () => void;
@@ -535,7 +537,9 @@
 				</AdminSettingRow>
 				<AdminSettingRow
 					label={$i18n.t('settings.admin.interface.contextCompaction.label')}
-					description={$i18n.t('settings.admin.interface.contextCompaction.description')}
+					description={manualCompactionOnly($config?.features)
+						? contextLabels($i18n)('manual')
+						: $i18n.t('settings.admin.interface.contextCompaction.description')}
 					let:labelId
 				>
 					<Switch bind:state={chatConfig.ENABLE_CONTEXT_COMPACTION} ariaLabelledbyId={labelId} />
@@ -567,52 +571,53 @@
 						</SettingsSelect>
 					</AdminSettingField>
 
-					<AdminSettingRow
-						label={$i18n.t('settings.admin.interface.tokenThreshold.label')}
-						description={$i18n.t('settings.admin.interface.tokenThreshold.description')}
-						let:labelId
-					>
-						<input
-							id={`${labelId}-control`}
-							type="number"
-							min="1"
-							step="1"
-							class="{inputClass} w-28!"
-							bind:value={chatConfig.CONTEXT_COMPACTION_TOKEN_THRESHOLD}
-						/>
-					</AdminSettingRow>
+					{#if !manualCompactionOnly($config?.features)}
+						<AdminSettingRow
+							label={$i18n.t('settings.admin.interface.tokenThreshold.label')}
+							description={$i18n.t('settings.admin.interface.tokenThreshold.description')}
+							let:labelId
+						>
+							<input
+								id={`${labelId}-control`}
+								type="number"
+								min="1"
+								step="1"
+								class="{inputClass} w-28!"
+								bind:value={chatConfig.CONTEXT_COMPACTION_TOKEN_THRESHOLD}
+							/>
+						</AdminSettingRow>
 
-					<AdminSettingRow
-						label={$i18n.t('settings.admin.interface.tokenCap.label')}
-						description={$i18n.t('settings.admin.interface.tokenCap.description')}
-						let:labelId
-					>
-						<input
-							id={`${labelId}-control`}
-							type="number"
-							min="1"
-							step="1"
-							class="{inputClass} w-28!"
-							bind:value={chatConfig.CONTEXT_COMPACTION_TOKEN_CAP}
-						/>
-					</AdminSettingRow>
+						<AdminSettingRow
+							label={$i18n.t('settings.admin.interface.tokenCap.label')}
+							description={$i18n.t('settings.admin.interface.tokenCap.description')}
+							let:labelId
+						>
+							<input
+								id={`${labelId}-control`}
+								type="number"
+								min="1"
+								step="1"
+								class="{inputClass} w-28!"
+								bind:value={chatConfig.CONTEXT_COMPACTION_TOKEN_CAP}
+							/>
+						</AdminSettingRow>
 
-					<AdminSettingRow
-						label={$i18n.t('settings.admin.interface.retainedMessages.label')}
-						description={$i18n.t('settings.admin.interface.retainedMessages.description')}
-						let:labelId
-					>
-						<input
-							id={`${labelId}-control`}
-							type="number"
-							min="10"
-							max="50"
-							step="1"
-							class="{inputClass} w-28!"
-							bind:value={chatConfig.CONTEXT_COMPACTION_RETENTION_PERCENTAGE}
-						/>
-					</AdminSettingRow>
-
+						<AdminSettingRow
+							label={$i18n.t('settings.admin.interface.retainedMessages.label')}
+							description={$i18n.t('settings.admin.interface.retainedMessages.description')}
+							let:labelId
+						>
+							<input
+								id={`${labelId}-control`}
+								type="number"
+								min="10"
+								max="50"
+								step="1"
+								class="{inputClass} w-28!"
+								bind:value={chatConfig.CONTEXT_COMPACTION_RETENTION_PERCENTAGE}
+							/>
+						</AdminSettingRow>
+					{/if}
 					<AdminSettingField
 						label={$i18n.t('settings.admin.interface.contextCompactionPrompt.label')}
 						description={$i18n.t('settings.admin.interface.contextCompactionPrompt.description')}

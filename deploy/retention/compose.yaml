@@ -56,6 +56,8 @@ services:
       DATA_RETENTION_DRY_RUN: "true"
       DATA_RETENTION_FORCE_DRY_RUN: "true"
       DATA_RETENTION_ENABLED: "true"
+      ENABLE_CONTEXT_COMPACTION: "true"
+      CONTEXT_COMPACTION_MANUAL_ONLY: "true"
       WEBUI_AUTH: "true"
       ENABLE_SIGNUP: "false"
       WEBUI_SECRET_KEY_FILE: /app/backend/data/.webui_secret_key

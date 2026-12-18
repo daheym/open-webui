@@ -48,6 +48,7 @@ from open_webui.config import (
     BROWSER_SESSION_IDLE_SECONDS,
     BYPASS_ADMIN_ACCESS_CONTROL,
     CACHE_DIR,
+    CONTEXT_COMPACTION_MANUAL_ONLY,
     CORS_ALLOW_ORIGIN,
     DEFAULT_LOCALE,
     ENABLE_ADMIN_ANALYTICS,
@@ -2574,6 +2575,7 @@ async def get_app_config(request: Request):
                     'enable_comments': config.get('comments.enable'),
                     'enable_notifications': config.get('notifications.enable'),
                     'enable_context_compaction': config.get('chat.context_compaction.enable'),
+                    'context_compaction_manual_only': CONTEXT_COMPACTION_MANUAL_ONLY,
                     'enable_tool_permissions': config.get('chat.tool_permissions.enable'),
                     'enable_tool_permissions_auto': bool(
                         config.get('chat.tool_permissions.enable') and config.get('chat.tool_permissions.auto.enable')

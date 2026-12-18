@@ -1,3 +1,4 @@
+import type { ContextSettings } from '$lib/utils/contextWindow';
 import {
 	CONTROL_LABELS,
 	isControlVisible,
@@ -455,7 +456,7 @@ export type FolderListSection = {
 	folderIds: string[];
 };
 
-type Settings = {
+type Settings = ContextSettings & {
 	pinnedModels?: string[];
 	temporaryChatByDefault?: boolean;
 	detectArtifacts?: boolean;

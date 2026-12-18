@@ -1,0 +1,122 @@
+import type { i18n } from 'i18next';
+
+// Keep the fork's labels out of the generated upstream catalogs.
+const english = {
+	title: 'Context window',
+	display: 'Show in composer',
+	percent: 'Percent used',
+	ratio: 'Used / limit',
+	manual: 'Summarize earlier messages only when someone chooses to compact the chat.',
+	compact: 'Compact context',
+	unavailable: 'Connect a model to compact this chat.',
+	compactHint: 'Summarize earlier messages for future replies. The full chat stays visible.',
+	working: 'Compacting context…',
+	wait: 'Wait for the reply to finish before compacting.',
+	warningText: 'Context warning',
+	left: '{{value}} tokens left',
+	overLimit: '{{value}} tokens over the limit',
+	oneLeft: '1 token left',
+	oneOver: '1 token over the limit',
+	unknownUsed: 'Unknown limit. Showing tokens used.',
+	tokens: 'Tokens used',
+	remaining: 'Tokens left',
+	ring: 'Ring only',
+	hidden: 'Hidden',
+	draft: 'Include draft text',
+	draftNote: 'Estimate what your next message adds as you type.',
+	warning: 'Warn at',
+	warningNote: 'The meter turns amber at this percentage and red when the window is full.',
+	settings: 'Display settings',
+	estimated: 'Estimated',
+	reported: 'Last model report',
+	estimateNote: 'The estimate may miss file contents, tools and hidden instructions.',
+	full: 'Window full',
+	near: 'Approaching the limit',
+	over: 'Tokens over limit',
+	capacity: 'Window size',
+	unknown: 'Unknown',
+	noLimit: 'The model has no published window size.',
+	noModel: 'Choose a model to see its window size.',
+	custom: 'Custom display limit',
+	configured: 'Configured size',
+	provider: 'Model limit',
+	setLimit: 'Set display limit',
+	editLimit: 'Edit display limit',
+	automatic: 'Use automatic size',
+	limitHelp:
+		'This only changes your meter for this model. It leaves generation settings unchanged.',
+	limitError: 'Enter a positive whole number of tokens.',
+	saveError: 'Could not save your context window settings.',
+	apply: 'Apply',
+	cancel: 'Cancel',
+	draftTokens: 'Draft estimate',
+	model: 'Model',
+	tightest: 'The composer uses the smallest known window.',
+	compaction: 'Compact at'
+};
+type Key = keyof typeof english;
+
+const german: Record<Key, string> = {
+	title: 'Kontextfenster',
+	display: 'Anzeige im Eingabefeld',
+	percent: 'Belegt in Prozent',
+	ratio: 'Belegt / Limit',
+	manual: 'Frühere Nachrichten werden nur auf ausdrücklichen Wunsch zusammengefasst.',
+	compact: 'Kontext komprimieren',
+	unavailable: 'Verbinde ein Modell, um diesen Chat zu komprimieren.',
+	compactHint:
+		'Fasst frühere Nachrichten für künftige Antworten zusammen. Der vollständige Chat bleibt sichtbar.',
+	working: 'Kontext wird komprimiert…',
+	wait: 'Warte mit der Komprimierung, bis die Antwort fertig ist.',
+	warningText: 'Kontextwarnung',
+	left: '{{value}} Tokens übrig',
+	overLimit: '{{value}} Tokens über dem Limit',
+	oneLeft: '1 Token übrig',
+	oneOver: '1 Token über dem Limit',
+	unknownUsed: 'Limit unbekannt. Belegte Tokens werden angezeigt.',
+	tokens: 'Belegte Tokens',
+	remaining: 'Verbleibende Tokens',
+	ring: 'Nur Ring',
+	hidden: 'Ausgeblendet',
+	draft: 'Entwurf einbeziehen',
+	draftNote: 'Schätzt beim Tippen, wie viele Tokens deine nächste Nachricht hinzufügt.',
+	warning: 'Warnen ab',
+	warningNote: 'Ab diesem Wert wird die Anzeige orange. Bei vollem Kontextfenster wird sie rot.',
+	settings: 'Anzeigeeinstellungen',
+	estimated: 'Geschätzt',
+	reported: 'Letzte Modellangabe',
+	estimateNote:
+		'Dateiinhalte, Werkzeuge und verborgene Anweisungen können in der Schätzung fehlen.',
+	full: 'Kontextfenster voll',
+	near: 'Grenze bald erreicht',
+	over: 'Tokens über dem Limit',
+	capacity: 'Fenstergröße',
+	unknown: 'Unbekannt',
+	noLimit: 'Das Modell gibt keine Fenstergröße an.',
+	noModel: 'Wähle ein Modell aus, um die Fenstergröße zu sehen.',
+	custom: 'Eigene Anzeigegrenze',
+	configured: 'Eingestellte Größe',
+	provider: 'Modellgrenze',
+	setLimit: 'Anzeigegrenze festlegen',
+	editLimit: 'Anzeigegrenze ändern',
+	automatic: 'Automatische Größe verwenden',
+	limitHelp: 'Dies ändert nur deine Anzeige für dieses Modell. Die Generierung bleibt unverändert.',
+	limitError: 'Gib eine positive ganze Zahl für die Tokens ein.',
+	saveError: 'Die Einstellungen für das Kontextfenster konnten nicht gespeichert werden.',
+	apply: 'Übernehmen',
+	cancel: 'Abbrechen',
+	draftTokens: 'Entwurf (geschätzt)',
+	model: 'Modell',
+	tightest: 'Die Anzeige verwendet das kleinste bekannte Kontextfenster.',
+	compaction: 'Komprimieren bei'
+};
+
+export const contextLabels =
+	(i18n: i18n) =>
+	(key: Key, value?: number): string => {
+		const name = 'contextWindow.' + key;
+		return i18n.t(name, {
+			value: value?.toLocaleString(i18n.language),
+			defaultValue: (i18n.language?.split('-')[0] === 'de' ? german : english)[key]
+		});
+	};

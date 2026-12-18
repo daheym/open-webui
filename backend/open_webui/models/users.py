@@ -63,6 +63,13 @@ class InterfaceFloatingActionButton(BaseModel):
     prompt: str
 
 
+class ContextWindowLimit(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    id: str
+    tokens: int = Field(gt=0, le=2**53 - 1)
+
+
 class InterfaceSettings(BaseModel):
     """Fields owned by the Interface settings panel; not the entire user UI dict."""
 
@@ -83,6 +90,10 @@ class InterfaceSettings(BaseModel):
     richTextInput: bool | None = None
     showFormattingToolbar: bool | None = None
     showInputSelections: bool | None = None
+    contextWindowDisplay: Literal['percent', 'ratio', 'tokens', 'remaining', 'ring', 'hidden'] | None = None
+    contextWindowWarning: int | None = Field(default=None, ge=1, le=100)
+    contextWindowDraft: bool | None = None
+    contextWindowLimits: list[ContextWindowLimit] | None = None
     insertPromptAsRichText: bool | None = None
     promptAutocomplete: bool | None = None
     insertSuggestionPrompt: bool | None = None

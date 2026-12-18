@@ -67,7 +67,7 @@
 	export let placeholder = '';
 	export let selectedMachineId: Pick<Writable<string | null>, 'subscribe' | 'set'>;
 	export let machineSkills: Writable<any[]>;
-	export let messageInput = null;
+	export let messageInput: MessageInput | undefined = undefined;
 	export let autofocus = true;
 
 	export let selectedToolIds = [];

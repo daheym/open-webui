@@ -3,6 +3,7 @@ import { getUsageTokenCount } from '$lib/utils';
 export type ContextBreakdown = { system: number; tools: number; summary: number };
 
 type ContextMessage = {
+	model?: string;
 	content?: unknown;
 	output?: unknown[];
 	tool_calls?: unknown;
@@ -166,24 +167,58 @@ const applyLatestSummaryCheckpoint = (messages: ContextMessage[]): [ContextMessa
 	return [messages, ''];
 };
 
-export const estimateRequestTokens = (messages: ContextMessage[], system: string): number => {
+const validCounter = (value: unknown) =>
+	(typeof value === 'number' || (typeof value === 'string' && /^\d+$/.test(value))) &&
+	Number.isSafeInteger(Number(value)) &&
+	Number(value) >= 0;
+
+function reportedTokens(usage: ContextMessage['usage']) {
+	if (!usage || typeof usage !== 'object') return 0;
+	// In a tool loop the provider aliases describe the last call while the canonical
+	// totals can include every call. An output-only report cannot anchor a window.
+	const input = [
+		usage.prompt_tokens,
+		usage.prompt_eval_count,
+		usage.prompt_n,
+		usage.cache_n,
+		usage.input_tokens
+	];
+	const output = [
+		usage.completion_tokens,
+		usage.eval_count,
+		usage.predicted_n,
+		usage.output_tokens
+	];
+	if (input.some(validCounter) && output.some(validCounter)) return getUsageTokenCount(usage);
+	return validCounter(usage.total_tokens) ? Number(usage.total_tokens) : 0;
+}
+
+// A provider reports the whole request. Adding successive reports would count the
+// history repeatedly. Only growth since the latest usable report is estimated.
+export const measureRequestTokens = (messages: ContextMessage[], system: string) => {
 	const [sentMessages, summary] = applyLatestSummaryCheckpoint(messages);
-	// Growth is measured against the untrimmed reply.
 	const savedMessages = messages.slice(messages.length - sentMessages.length);
 	for (let idx = sentMessages.length - 1; idx >= 0; idx -= 1) {
-		const usageTokens = getUsageTokenCount(
-			sentMessages[idx].usage ?? sentMessages[idx].info?.usage
-		);
-		if (usageTokens) {
-			return (
-				usageTokens +
-				estimateUsageGrowth(savedMessages[idx]) +
-				estimateMessagesTokens(sentMessages.slice(idx + 1))
-			);
-		}
+		const message = sentMessages[idx];
+		const usage = message.usage ?? message.info?.usage;
+		const count = reportedTokens(usage);
+		if (!Number.isSafeInteger(count) || count <= 0) continue;
+		const growth =
+			estimateUsageGrowth(savedMessages[idx]) + estimateMessagesTokens(sentMessages.slice(idx + 1));
+		return {
+			tokens: count + growth,
+			source: growth || usage?.incomplete ? 'estimated' : 'reported',
+			model: message.model
+		};
 	}
-	return estimateTokens(system) + estimateTokens(summary) + estimateMessagesTokens(sentMessages);
+	return {
+		tokens: estimateTokens(system) + estimateTokens(summary) + estimateMessagesTokens(sentMessages),
+		source: 'estimated'
+	};
 };
+
+export const estimateRequestTokens = (messages: ContextMessage[], system: string): number =>
+	measureRequestTokens(messages, system).tokens;
 
 export const getContextBreakdown = (messages: ContextMessage[], total: number) => {
 	const parts = messages.findLast((message) => message.contextBreakdown)?.contextBreakdown;

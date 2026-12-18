@@ -5,7 +5,9 @@
 Use [the Docker guide](retention-arm64.md) to start the isolated build. The
 [retention policy](data-retention.md) describes the scope of deletion and the
 deployment lock. Keep the existing service and the development stack separate.
-The latter uses synthetic records, an offline model and forced dry-run.
+The development stack uses synthetic records, forced dry-run and manual-only
+[context compaction](context-window.md). It starts with an offline test model
+by default and supports an opt-in connection to a local model server.
 
 ## Release baseline
 
