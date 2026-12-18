@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from checks import image_findings
 from diagnostics import compare, parse
-from release import HERE, RELEASE, latest_tag, migration_heads
+from release import HERE, RELEASE, latest_tag, matching_revision, migration_heads
 from stack import LABEL, Stack, marker, private_network
 
 
@@ -92,6 +92,18 @@ class Deployment(unittest.TestCase):
         with patch.object(stack, 'running_base', return_value=None), self.assertRaises(RuntimeError):
             stack.smoke('')
 
+    def test_application_pin_requires_the_same_build_inputs(self):
+        revision = 'a' * 40
+        with patch('release.git', return_value=revision), patch('release.fingerprint') as fingerprint:
+            fingerprint.return_value = 'same'
+            self.assertEqual(matching_revision('HEAD', revision), revision)
+            for invalid in ('HEAD', revision[:12], 'b' * 40):
+                with self.assertRaises(RuntimeError):
+                    matching_revision('HEAD', invalid)
+            fingerprint.side_effect = ['old', 'new']
+            with self.assertRaisesRegex(RuntimeError, 'inputs differ'):
+                matching_revision('HEAD', revision)
+
     def test_release_preview_detects_diverging_migrations(self):
         from manage import preview_merge
 
@@ -153,21 +165,42 @@ class Deployment(unittest.TestCase):
                 'FORK_MODEL_NETWORK': 'test-network',
                 'FORK_MODEL_TARGET': 'test-model:8000',
                 'FORK_MODEL_KEY_FILE': str(key),
+                'FORK_LAN_IP': '10.1.2.3',
+                'FORK_LAN_CIDR': '10.1.2.0/24',
+                'FORK_PORT': '3001',
             }
             with patch.dict(os.environ, settings), patch('stack.inspect', return_value={'Name': 'test-network'}):
-                stack = Stack('local:test', model=True)
-                raw = stack.compose('config', '--format', 'json', capture=True)
-                self.assertNotIn(key.read_bytes(), raw)
-                config = json.loads(raw)
-                webui = config['services']['webui']
-                self.assertEqual(list(webui['networks']), ['default'])
-                self.assertEqual(webui['environment']['ENABLE_PERSISTENT_CONFIG'], 'false')
-                self.assertEqual(webui['secrets'][0]['source'], 'model_key')
-                self.assertEqual(config['secrets']['model_key']['file'], str(key))
-                self.assertEqual(set(config['services']['fixture']['networks']), {'default', 'inference'})
-                self.assertEqual(config['networks']['inference']['name'], 'test-network')
+                for lan in (False, True):
+                    stack = Stack('local:test', lan=lan, model=True)
+                    raw = stack.compose('config', '--format', 'json', capture=True)
+                    self.assertNotIn(key.read_bytes(), raw)
+                    config = json.loads(raw)
+                    services = config['services']
+                    webui = services['webui']
+                    proxy = services['fixture']
+                    self.assertEqual(list(webui['networks']), ['default'])
+                    self.assertTrue(config['networks']['default']['internal'])
+                    self.assertEqual(webui['environment']['ENABLE_PERSISTENT_CONFIG'], 'false')
+                    self.assertEqual(webui['environment']['RETENTION_EXTERNAL_MODEL'], 'true')
+                    self.assertEqual(webui['environment']['DATA_RETENTION_FORCE_DRY_RUN'], 'true')
+                    self.assertNotIn('secrets', webui)
+                    self.assertNotIn('ports', webui)
+                    self.assertNotIn('ports', proxy)
+                    self.assertEqual(proxy['secrets'][0]['source'], 'model_key')
+                    self.assertEqual(config['secrets']['model_key']['file'], str(key))
+                    self.assertEqual(set(proxy['networks']), {'default', 'inference'})
+                    self.assertEqual(proxy['networks']['default']['interface_name'], 'trial0')
+                    self.assertEqual(config['networks']['inference']['name'], 'test-network')
+                    bindings = {p['host_ip'] for p in services['loopback']['ports']}
+                    self.assertEqual(bindings, {'127.0.0.1', '10.1.2.3'} if lan else {'127.0.0.1'})
+                    if lan:
+                        self.assertEqual(services['loopback']['environment']['ALLOWED_NETWORK'], '10.1.2.0/24')
+                        self.assertIn('http://10.1.2.3:3001', webui['environment']['CORS_ALLOW_ORIGIN'])
                 with self.assertRaises(RuntimeError):
                     Stack('local:test', disposable=True, model=True)
+                for network in ('bridge', 'host', 'none', stack.name + '_local', stack.name + '_default'):
+                    with patch.dict(os.environ, FORK_MODEL_NETWORK=network), self.assertRaises(RuntimeError):
+                        Stack('local:test', lan=True, model=True)
                 key.chmod(0o644)
                 with self.assertRaises(RuntimeError):
                     Stack('local:test', model=True)

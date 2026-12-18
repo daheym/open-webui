@@ -1,9 +1,9 @@
 # Run the retention fork locally
 
 The `fork/stable` branch provides a separate Docker project for development
-and evaluation. Its default address is **http://127.0.0.1:3001**. The account,
-chats, uploads and model responses are synthetic. Retention deletion is locked
-off. An existing Open WebUI service can keep running on port 3000.
+and evaluation. Its default address is **http://127.0.0.1:3001**. It starts with
+synthetic accounts, chats, uploads and an offline model. Retention deletion
+is locked off. An existing Open WebUI service can keep running on port 3000.
 
 **Use a separate browser profile for the trial.** The v0.14.2 browser uses
 HTTP-only cookies. Two services on the same host can overwrite one another's
@@ -100,11 +100,19 @@ the [coordinated recovery procedure](fork-maintenance.md#cutover-and-recovery).
 
 ### Optional model connection
 
-By default the offline fixture is the only provider. To try an existing local
-OpenAI-compatible service, use a test credential and a Docker network where
-the target service name resolves. Store the key as a single line in a private
-file outside this repository. Supply the actual network, service and model ID
-in place of these examples.
+Choose the listener and model explicitly. Each command reuses the same
+development volume and may briefly interrupt the trial.
+
+| Browser access | Offline model | Local OpenAI-compatible provider |
+| --- | --- | --- |
+| Loopback | `make fork-up` | `make fork-model` |
+| Loopback and trusted LAN | `make fork-lan` | `make fork-lan-model` |
+
+Use Docker Compose with support for `interface_name` and `!override`. Supply
+the provider's Docker network, service and model ID in place of these
+examples. Use a test credential where possible. Store the key as a single
+line in a private file outside this repository. Keep the file available
+when restarting the proxy. Use synthetic data only.
 
 ```bash
 export FORK_MODEL_NETWORK=example_inference
@@ -113,15 +121,31 @@ export FORK_MODEL_KEY_FILE="$HOME/.config/openwebui/test-model-key"
 chmod 600 "$FORK_MODEL_KEY_FILE"
 make fork-model
 make fork-smoke FORK_MODEL_ID=example-model
-make fork-up
 ```
 
-Only the model proxy joins the provider network. The WebUI receives the key
-through a Compose secret and ignores persisted connection settings in this
-mode. The endpoint must support `/v1/models` and `/v1/chat/completions`.
-The smoke check sends one fixed prompt to the selected model. Ordinary UI
-requests also reach that provider while connected. Use synthetic data only.
-The final `make fork-up` returns to the offline fixture.
+For LAN access set the two LAN variables below and use `make fork-lan-model`
+in place of `make fork-model`. To switch back to fixed offline replies,
+use `make fork-lan` or `make fork-up` and run `make fork-smoke` without a
+model ID. A browser refresh may be needed after a provider change.
+
+Only the proxy joins the inference network and reads the key. It listens
+on the internal development interface and its own loopback address. It
+replaces the placeholder authorization header and forwards only
+`GET /v1/models` and `POST /v1/chat/completions`. It allows one active test
+generation at a time. Catalog requests can still proceed. The model service
+and its GPU capacity are shared with its other clients. The development
+database, user sessions and file storage stay separate.
+
+The provider receives the test prompts, relevant chat history and any
+attachments included in a request. The smoke check sends one fixed prompt
+only when you supply the model ID. In this mode WebUI uses environment
+defaults for persistent app configuration. Retention policy and history
+stay in their own database tables. Forced dry-run remains enabled.
+
+To keep a previously qualified application during a deployment-only change,
+pass `FORK_APP_REVISION=<full-commit-id>` to the chosen start command. The
+helper verifies that the application build inputs match the current checkout.
+Omit this setting for normal release upgrades.
 
 ### Optional LAN access
 
@@ -130,7 +154,8 @@ an address on the Docker host and `FORK_LAN_CIDR` to its allowed private IPv4
 subnet. Run `make fork-lan`. This publishes a second HTTP listener on that
 address with a source subnet check. Confirm the firewall and actual client
 source addresses before use. HTTP provides no transport encryption. Return
-to loopback with `make fork-up`. The LAN option always uses the offline model.
+to loopback with `make fork-up`. Only `make fork-lan-model` combines LAN
+access with the local inference provider.
 
 Use the configured IP and port in the browser. These profiles serve multiple
 addresses. The helper clears a fixed `webui.url` only in its labeled synthetic
@@ -138,7 +163,8 @@ database, leaving other settings alone. Each browser uses its own request
 host for session and WebSocket checks. Vite preserves that host. The allowed
 origins are the two loopback addresses and, in LAN mode, the selected LAN
 address. Run `make fork-smoke` after switching. It checks each allowed origin
-and verifies that a foreign origin cannot renew a browser session.
+and verifies that a foreign origin cannot renew a browser session. For a live
+provider specify `FORK_MODEL_ID` as shown above.
 
 ## Troubleshooting
 

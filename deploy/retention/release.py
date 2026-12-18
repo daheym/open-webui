@@ -216,6 +216,14 @@ def fingerprint(ref, paths):
     return hashlib.sha256(entries).hexdigest()
 
 
+def matching_revision(ref, revision):
+    """Keep a qualified application build across deployment-only changes."""
+    require(re.fullmatch(r'[0-9a-f]{40}', revision), 'FORK_APP_REVISION must be a full Git commit ID')
+    require(git('rev-parse', revision + '^{commit}') == revision, 'Expected a commit')
+    require(fingerprint(revision, INPUTS) == fingerprint(ref, INPUTS), 'Application build inputs differ')
+    return revision
+
+
 def build(ref, revision, target='application'):
     test = target == 'tests'
     paths = [*INPUTS, *TESTS] if test else INPUTS

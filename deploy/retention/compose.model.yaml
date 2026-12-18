@@ -1,30 +1,37 @@
-# Opt-in local OpenAI-compatible provider. The WebUI stays on the internal network.
+# Only the proxy can reach inference or read the provider credential.
 services:
   fixture:
     image: haproxy:3.2-alpine@sha256:eafff59d618230cbbfac285637a1d4e8320b44f36d5fafde41926e86b2bb126e
     pull_policy: missing
-    networks: [default, inference]
-    command: ["haproxy", "-db", "-f", "/model.cfg"]
-    configs:
+    user: "${FORK_MODEL_PROXY_USER:?use the fork helper}"
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      default:
+        interface_name: trial0
+      inference: {}
+    secrets: [model_key]
+    configs: !override
       - source: model_proxy
         target: /model.cfg
     environment:
       MODEL_SERVER: ${FORK_MODEL_TARGET:?set a service name and port}
+    command:
+      - sh
+      - -ec
+      - |
+        addr="$$(ip -4 -o addr show dev trial0 | awk '{print $$4}' | cut -d/ -f1)"
+        test -n "$$addr"
+        key="$$(cat /run/secrets/model_key)"
+        case "$$key" in ''|*[![:graph:]]*) echo 'Expected one model key without whitespace' >&2; exit 1 ;; esac
+        export MODEL_LISTEN="$$addr:8000" MODEL_API_KEY="$$key"
+        exec haproxy -db -f /model.cfg
     healthcheck:
-      test: ["CMD", "haproxy", "-c", "-f", "/model.cfg"]
+      test: ["CMD", "wget", "-q", "-T", "2", "-O", "/dev/null", "http://127.0.0.1:8000/health"]
   webui:
-    secrets: [model_key]
     environment:
       ENABLE_PERSISTENT_CONFIG: "false"
       RETENTION_EXTERNAL_MODEL: "true"
-    command:
-      - bash
-      - -ec
-      - |
-        key="$$(cat /run/secrets/model_key)"
-        test -n "$$key"
-        export OPENAI_API_KEY="$$key"
-        exec bash start.sh
 networks:
   inference:
     external: true

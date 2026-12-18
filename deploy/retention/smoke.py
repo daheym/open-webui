@@ -23,7 +23,7 @@ if external and not model:
     raise SystemExit('Choose FORK_MODEL_ID explicitly to send one test prompt to the selected provider')
 if not external:
     if model and model != 'offline-test-model':
-        raise SystemExit('Start the provider with make fork-model first')
+        raise SystemExit('Start the provider with make fork-model or make fork-lan-model first')
     model = 'offline-test-model'
 
 with sqlite3.connect('file:/app/backend/data/webui.db?mode=ro', uri=True) as db:

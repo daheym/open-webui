@@ -14,14 +14,15 @@ from release import (
     RELEASE,
     ROOT,
     build,
-    require_local_engine,
     fetch_tag,
     git,
     latest_tag,
+    matching_revision,
     migration_heads,
     output,
     preflight,
     require,
+    require_local_engine,
     run,
     snapshot,
 )
@@ -37,6 +38,7 @@ COMMANDS = (
     'up',
     'lan',
     'model',
+    'lan-model',
     'ui',
     'smoke',
     'stop',
@@ -189,7 +191,10 @@ def main():
     if action == 'sync-check':
         return preview_merge()
 
-    local = Stack('open-webui-retention:unselected', lan=action == 'lan', model=action == 'model')
+    lan = action in ('lan', 'lan-model')
+    model = action in ('model', 'lan-model')
+    start = action in ('dev', 'up') or lan or model
+    local = Stack('open-webui-retention:unselected', lan=lan, model=model)
     if action in ('status', 'logs', 'stop', 'password', 'backup', 'smoke'):
         require_local_engine()
         token = local.check(ports=False)
@@ -219,7 +224,7 @@ def main():
             return
     if action in ('lint', 'test', 'check'):
         run(sys.executable, '-B', HERE / 'test_helpers.py', '-v')
-    if action in ('check', 'initialize', 'dev', 'up', 'lan', 'model'):
+    if start or action in ('check', 'initialize'):
         token = local.check()
         if action == 'check':
             print('Source, database, Docker, port and volume checks passed.')
@@ -230,13 +235,15 @@ def main():
             return
     if action == 'lint':
         return checks.lint(ref)
+    if start and action != 'dev' and os.getenv('FORK_APP_REVISION'):
+        ref = revision = matching_revision(ref, os.environ['FORK_APP_REVISION'])
     image = build(ref, revision)
     if action == 'test':
         return tests(ref, revision, image)
     if action == 'audit':
         return checks.audit(ref, image)
-    if action in ('dev', 'up', 'lan', 'model'):
-        stack = Stack(image, lan=action == 'lan', model=action == 'model')
+    if start:
+        stack = Stack(image, lan=lan, model=model)
         stack.start(token or stack.initialize())
         print('Run make fork-password to display the generated synthetic password.')
 

@@ -137,14 +137,16 @@ class Stack:
             self.files.extend(['-f', HERE / 'compose.lan.yaml'])
 
         if model:
-            require(not lan and not disposable, 'Model access is opt-in on loopback only')
+            require(not disposable, 'Disposable checks must use the offline fixture')
             network = os.environ.get('FORK_MODEL_NETWORK', '')
             target = os.environ.get('FORK_MODEL_TARGET', '')
             key = Path(os.environ.get('FORK_MODEL_KEY_FILE', '')).expanduser().resolve()
             match = re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*:([0-9]{1,5})', target)
             require(match and 1 <= int(match.group(1)) <= 65535, 'Set FORK_MODEL_TARGET to a service name and port')
             require(
-                network and network not in {'host', 'none', 'bridge'} and inspect('network', network),
+                network
+                and network not in {'host', 'none', 'bridge', self.name + '_default', self.name + '_local'}
+                and inspect('network', network),
                 'Set FORK_MODEL_NETWORK to the provider Docker network',
             )
             require(
@@ -154,7 +156,14 @@ class Stack:
                 and not key.stat().st_mode & 0o077,
                 'Set FORK_MODEL_KEY_FILE to a nonempty private file (mode 600) outside the checkout',
             )
-            self.env.update(FORK_MODEL_NETWORK=network, FORK_MODEL_TARGET=target, FORK_MODEL_KEY_FILE=str(key))
+            # Compose bind mounts file secrets with the host file's numeric ownership.
+            owner = key.stat()
+            self.env.update(
+                FORK_MODEL_NETWORK=network,
+                FORK_MODEL_TARGET=target,
+                FORK_MODEL_KEY_FILE=str(key),
+                FORK_MODEL_PROXY_USER=f'{owner.st_uid}:{owner.st_gid}',
+            )
             self.files.extend(['-f', HERE / 'compose.model.yaml'])
 
     def compose(self, *args, **kwargs):
