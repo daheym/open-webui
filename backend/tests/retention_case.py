@@ -495,6 +495,8 @@ class Tests(unittest.TestCase):
         tag = '<think>'
         for sample, expected in [
             ('<think>', [False]),
+            ('Use ``<think>`` here.', [True]),
+            ('> ```python\n> <think>\n> ```\n<think>', [True, False]),
             ('Use `<think>` here. <think>', [True, False]),
             ('``Nested ` <think>`` then <think>', [True, False]),
             ('```<think>``` then <think>', [True, False]),
@@ -511,6 +513,21 @@ class Tests(unittest.TestCase):
                     if sample.startswith(tag, i):
                         found.append(code.contains(item, sample[: i + len(tag)], i))
                 self.assertEqual(found, expected)
+
+    def test_quoted_and_genuine_reasoning_in_one_delta(self):
+        import re
+
+        from open_webui.utils.middleware import _start_tag_pattern
+        from open_webui.utils.reasoning_tags import MarkdownCode
+
+        text = 'Quote ``<think>`` then <think>Real.</think>'
+        pattern = re.compile(_start_tag_pattern('<think>'))
+        for split in range(len(text) + 1):
+            with self.subTest(split=split):
+                item, code = {}, MarkdownCode()
+                first = code.find_start(pattern, item, text[:split], 0, 0)
+                second = code.find_start(pattern, item, text, max(0, split - 6), split)
+                self.assertEqual([m.start() for m in (first, second) if m], [text.rindex('<think>')])
 
     def test_retrieval_falls_back_to_user_question(self):
         from open_webui.utils import middleware
@@ -959,26 +976,61 @@ class Tests(unittest.TestCase):
         (head,) = ScriptDirectory.from_config(cfg).get_heads()
         self.assertEqual(rows('SELECT version_num FROM alembic_version'), [(head,)])
         chats = rows('SELECT id, updated_at FROM chat ORDER BY id')
-        # Exercise the common base, original fork and official v0.14.1 as starting points.
-        for start in ('3b7e1c9a5f20', 'ea4b7f019d32', '7d2f4b9c1e60'):
+        # Official releases and both deployed retention lineages must reach the same head.
+        fork_heads = ('ea4b7f019d32', 'ce255f3d9fbf')
+        official_heads = ('3b7e1c9a5f20', '7d2f4b9c1e60', 'a8c3e5f2d917')
+        for start in (*fork_heads, *official_heads):
             with self.subTest(start=start):
                 command.downgrade(cfg, '3b7e1c9a5f20')
-                self.assertNotIn('retention_file', inspect(engine).get_table_names())
+                self.assertFalse({'retention_file', 'nonce'} & set(inspect(engine).get_table_names()))
                 command.upgrade(cfg, start)
                 self.assertEqual(rows('SELECT version_num FROM alembic_version'), [(start,)])
-                if start == 'ea4b7f019d32':
+                if start in fork_heads:
+                    policy = Policy(retention_days=45).model_dump()
                     with engine.begin() as conn:
-                        conn.execute(text('UPDATE retention_state SET last_attempt=123 WHERE id=1'))
+                        conn.execute(update(RetentionState).values(policy=policy, last_attempt=123, next_run=456))
+                        conn.execute(
+                            RetentionJob.__table__.insert().values(
+                                id=uid(),
+                                actor='admin',
+                                mode='preview',
+                                started=122,
+                                finished=123,
+                                status='COMPLETED',
+                                policy=policy,
+                                report={'eligible_chats': 3},
+                            )
+                        )
+                        conn.execute(
+                            RetentionFile.__table__.insert().values(
+                                id=uid(),
+                                owner='owner',
+                                path='fixture',
+                                updated=120,
+                                indexed=1,
+                                stage='vectors',
+                                attempts=2,
+                                retry_at=900,
+                            )
+                        )
+                    before = {name: rows(f'SELECT * FROM retention_{name}') for name in ('state', 'job', 'file')}
+                elif start == 'a8c3e5f2d917':
+                    with engine.begin() as conn:
+                        conn.execute(text("INSERT INTO nonce (id, expires_at) VALUES ('fixture', 12345)"))
                 command.upgrade(cfg, 'head')
                 command.upgrade(cfg, 'head')
                 self.assertEqual(rows('SELECT version_num FROM alembic_version'), [(head,)])
                 self.assertEqual(rows('SELECT id, updated_at FROM chat ORDER BY id'), chats)
-                self.assertEqual(
-                    rows('SELECT last_attempt FROM retention_state'), [(123 if start == 'ea4b7f019d32' else None,)]
-                )
+                if start in fork_heads:
+                    for name, saved in before.items():
+                        self.assertEqual(rows(f'SELECT * FROM retention_{name}'), saved)
+                else:
+                    self.assertEqual(rows('SELECT last_attempt FROM retention_state'), [(None,)])
+                self.assertEqual(rows('SELECT expires_at FROM nonce'), [(12345,)] if start == 'a8c3e5f2d917' else [])
                 self.assertTrue(
                     {'resource_pin', 'retention_job', 'retention_file'} <= set(inspect(engine).get_table_names())
                 )
+                self.assertIn('ix_nonce_expires_at', {idx['name'] for idx in inspect(engine).get_indexes('nonce')})
 
 
 if __name__ == '__main__':

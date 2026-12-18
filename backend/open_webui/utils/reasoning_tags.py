@@ -2,7 +2,7 @@
 
 import re
 
-_DELIMITER = re.compile(r'^ {0,3}(`{3,}(?=[^`\n]*\n)|~{3,})|`+|^[ \t]*\r?\n', re.MULTILINE)
+_DELIMITER = re.compile(r'^[ \t>]*(`{3,}(?=[^`\n]*\n)|~{3,})|`+|^[ \t]*\r?\n', re.MULTILINE)
 _FENCE_END = re.compile(r'[ \t]*\r?(?:\n|$)')
 
 
@@ -14,6 +14,14 @@ class MarkdownCode:
         self.position = 0
         self.fence = ''
         self.ticks = 0
+
+    def find_start(self, pattern, item, text: str, start: int, scanned: int):
+        # The overlap can contain already processed matches. A single delta
+        # can also quote a tag in code and later open a genuine block.
+        for match in pattern.finditer(text, start):
+            if match.end() > scanned and not self.contains(item, text, match.start()):
+                return match
+        return None
 
     def contains(self, item, text: str, position: int) -> bool:
         # A new item or an earlier match invalidates the append-only prefix.

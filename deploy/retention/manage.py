@@ -138,9 +138,9 @@ def tests(ref, revision, image):
         input=(HERE / 'vectors.py').read_bytes(),
         timeout=240,
     )
-    for which in ('PREVIOUS', 'UPSTREAM'):
+    for which in ('LEGACY', 'PREVIOUS', 'UPSTREAM'):
         Stack(image, disposable=True).rehearse(which)
-    print(f'Both upgrade and rollback rehearsals passed for {image}')
+    print(f'All three upgrade and rollback rehearsals passed for {image}')
 
 
 def serve_ui(stack, ref):

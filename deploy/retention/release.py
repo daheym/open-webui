@@ -125,7 +125,7 @@ def latest_tag():
 
 
 def fetch_tag(tag):
-    require(re.fullmatch(r'v\d+\.\d+\.\d+', tag), 'Use a stable official tag such as v0.14.1')
+    require(re.fullmatch(r'v\d+\.\d+\.\d+', tag), 'Use a stable official tag such as v0.14.2')
     ref = 'refs/tags/' + tag
     run('git', 'fetch', '--no-tags', UPSTREAM, f'{ref}:{ref}')
     return git('rev-parse', ref + '^{commit}')

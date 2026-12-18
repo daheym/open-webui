@@ -1,4 +1,5 @@
 import { WEBUI_API_BASE_URL } from '$lib/constants';
+import { getAccessToken } from '$lib/stores/session';
 
 export type Policy = {
 	enabled: boolean;
@@ -34,9 +35,14 @@ export type Status = {
 };
 
 export async function retention<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+	const token = getAccessToken();
 	const response = await fetch(`${WEBUI_API_BASE_URL}/admin/data-retention/${path}`, {
 		method,
-		headers: { Authorization: `Bearer ${localStorage.token}`, 'Content-Type': 'application/json' },
+		credentials: 'include',
+		headers: {
+			'Content-Type': 'application/json',
+			...(token && { Authorization: `Bearer ${token}` })
+		},
 		body: JSON.stringify(body)
 	});
 	if (!response.ok) throw new Error(String(response.status));

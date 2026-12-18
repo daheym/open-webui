@@ -9,7 +9,7 @@ import sys
 import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
@@ -37,10 +37,15 @@ def local_model():
 
 
 @contextmanager
-def isolated_server(root, model_url):
+def isolated_server(root, model_url, listener=None):
+    # A restart or second worker uses the same signing key as the first worker.
+    secret = root / '.test-key'
+    if not secret.exists():
+        secret.write_text(secrets.token_hex(32))
     # Pass a bound socket directly to uvicorn to avoid selecting another app's port.
-    with socket.socket() as sock:
-        sock.bind(('127.0.0.1', 0))
+    with nullcontext(listener) if listener else socket.socket() as sock:
+        if listener is None:
+            sock.bind(('127.0.0.1', 0))
         url = f'http://127.0.0.1:{sock.getsockname()[1]}'
         env = {
             k: v
@@ -52,7 +57,7 @@ def isolated_server(root, model_url):
             STATIC_DIR=str(root / ('static-' + str(sock.getsockname()[1]))),
             FRONTEND_BUILD_DIR=str(BUILD),
             DATABASE_URL='sqlite:///' + str(root / 'test.db'),
-            WEBUI_SECRET_KEY=secrets.token_hex(32),
+            WEBUI_SECRET_KEY=secret.read_text(),
             WEBUI_URL=url,
             ENABLE_OPENAI_API='true',
             OPENAI_API_BASE_URL=model_url,
@@ -97,13 +102,12 @@ def check_replica_claim(root, origin, password, model_url):
         def execute(url):
             with httpx.Client(base_url=url, trust_env=False, timeout=20) as client:
                 signin = client.post('/api/v1/auths/signin', json={'email': 'test@example.org', 'password': password})
-                signin.raise_for_status()
+                client.headers['Authorization'] = 'Bearer ' + signin.raise_for_status().json()['token']
                 return client.post(API + '/run', json={'mode': 'cleanup', 'confirm': True}).status_code
 
         with httpx.Client(base_url=origin, trust_env=False, timeout=20) as client:
-            client.post(
-                '/api/v1/auths/signin', json={'email': 'test@example.org', 'password': password}
-            ).raise_for_status()
+            signin = client.post('/api/v1/auths/signin', json={'email': 'test@example.org', 'password': password})
+            client.headers['Authorization'] = 'Bearer ' + signin.raise_for_status().json()['token']
             previous = client.get(API + '/status').json()['last_attempt']
             time.sleep(max(0, previous + 11 - time.time()))
             with ThreadPoolExecutor(max_workers=2) as pool:
@@ -134,9 +138,11 @@ def check_chat(browser, origin, password):
     page.locator('#password').press('Enter')
     page.add_locator_handler(page.get_by_role('button', name="Okay, Let's Go!"), lambda button: button.click())
     expect(page.locator('#model-selector-model-button')).to_contain_text(MODEL, timeout=30000)
+    policy = page.request.get(API + '/config').json()
+    assert policy['retention_days'] == 60 and policy['dry_run']
     prompt = 'Synthetic browser check'
     # Upstream #36624. Stream literal tags split across deltas, followed by a real block.
-    code = 'Quote `<think>` literally.\n\n```python\nlabel = "<think>"\n```'
+    code = 'Quote ``<think>`` literally.\n\n```python\nlabel = "<think>"\n```'
     with patch('retention_model.ANSWER', f'{code}\n\n<think>Example reasoning.</think>\n\n{ANSWER}'):
         page.locator('#chat-input').fill(prompt)
         page.locator('#chat-input').press('Enter')
@@ -161,25 +167,41 @@ def check_chat(browser, origin, password):
 def run():
     if not (BUILD / 'index.html').exists():
         raise RuntimeError('Build the UI before running the browser test')
-    with tempfile.TemporaryDirectory() as temp, local_model() as model_url, sync_playwright() as pw:
+    with (
+        tempfile.TemporaryDirectory() as temp,
+        local_model() as model_url,
+        sync_playwright() as pw,
+        socket.socket() as listener,
+    ):
+        # Keep the canonical origin stable for cookie and websocket validation across restarts.
+        listener.bind(('127.0.0.1', 0))
         browser = pw.chromium.launch(executable_path=shutil.which('chromium'))
         root = Path(temp)
-        with isolated_server(root, model_url) as origin:
-            page = browser.new_page(base_url=origin, locale='en-US', color_scheme='dark')
+        with isolated_server(root, model_url, listener) as origin:
+            context = browser.new_context(base_url=origin, locale='en-US', color_scheme='dark')
+            page = context.new_page()
             password = secrets.token_urlsafe(24) + 'A!4'
             signup = page.request.post(
-                '/api/v1/auths/signup', data={'name': 'Test', 'email': 'test@example.org', 'password': password}
+                '/api/v1/auths/signup',
+                headers={'Origin': origin, 'X-WebUI-Client': 'browser'},
+                data={'name': 'Test', 'email': 'test@example.org', 'password': password},
             )
             assert signup.ok
-            page.goto('/health')
-            page.evaluate('(token) => localStorage.setItem("token",token)', signup.json()['token'])
+            assert 'token' not in signup.json()
+            cookies = {cookie['name'] for cookie in context.cookies() if cookie['httpOnly']}
+            assert {'token', 'refresh_token'} <= cookies
+
             page.goto('/settings/admin/database')
             expect(page.get_by_text('Data retention policy', exact=True)).to_be_visible(timeout=30000)
+            assert page.evaluate("localStorage.getItem('token')") is None
 
             def button(label):
                 return page.get_by_role('button', name=label, exact=True)
 
-            button('Preview cleanup').click()
+            with page.expect_response('**' + API + '/preview') as preview:
+                button('Preview cleanup').click()
+            assert preview.value.status == 202
+            assert 'authorization' not in preview.value.request.headers
             expect(page.get_by_text('COMPLETED', exact=True)).to_be_visible(timeout=15000)
             button('Cleanup history').click()
             expect(page.locator('summary').filter(has_text='preview')).to_be_visible()
@@ -191,29 +213,34 @@ def run():
             button('Save').click()
             expect(page.get_by_text('Confirm permanent deletion')).to_be_visible()
             button('Cancel').click()
-            assert page.request.get(API + '/config').json()['dry_run']
+            assert page.request.get(API + '/config', headers={'Origin': origin}).json()['dry_run']
             button('Save').click()
             with page.expect_response('**' + API + '/config'):
                 button('Confirm').click()
             button('Execute cleanup now').click()
             expect(page.get_by_text('Confirm permanent deletion')).to_be_visible()
             button('Cancel').click()
-            assert len(page.request.get(API + '/history').json()) == 1
+            assert len(page.request.get(API + '/history', headers={'Origin': origin}).json()) == 1
             check_replica_claim(root, origin, password, model_url)
             # Restore test mode before checking the persisted configuration on restart.
             page.get_by_role('switch', name='Dry-run mode').click()
             with page.expect_response('**' + API + '/config'):
                 button('Save').click()
             page.close()
-        with isolated_server(root, model_url) as origin:
-            context = browser.new_context(base_url=origin)
-            result = context.request.post(
-                '/api/v1/auths/signin', data={'email': 'test@example.org', 'password': password}
-            )
-            assert result.ok
-            policy = context.request.get(API + '/config').json()
-            assert policy['retention_days'] == 60 and policy['dry_run']
+        with isolated_server(root, model_url, listener) as origin:
+            # Simulate an expired access cookie. The original browser must be
+            # able to renew its session after a server restart and read history.
+            context.clear_cookies(name='token')
+            page = context.new_page()
+            with page.expect_response('**/api/v1/auths/sessions/refresh/browser') as renewed:
+                page.goto('/settings/admin/database')
+            assert renewed.value.ok and 'token' not in renewed.value.json()
+            expect(page.get_by_text('Data retention policy', exact=True)).to_be_visible(timeout=30000)
+            assert [job['mode'] for job in page.request.get(API + '/history').json()] == ['cleanup', 'preview']
+            assert page.request.post('/api/v1/auths/signout', headers={'Origin': origin}).ok
+            assert page.request.get(API + '/history').status in (401, 403)
             context.close()
+            print('Cookie renewal after restart, retention history and sign-out passed.', flush=True)
             check_chat(browser, origin, password)
         browser.close()
 
