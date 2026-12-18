@@ -444,6 +444,46 @@ class BatchTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(await db.get(RetentionFile, key))
 
 
+class SessionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cookie_on_plain_http_polling(self):
+        from open_webui.utils.sessions import socket_token
+        from starlette.requests import HTTPConnection
+
+        def connection(*extra, scope='http', method='GET', transport='polling', client=True):
+            headers = [(b'cookie', b'token=synthetic'), *extra]
+            if client:
+                headers.append((b'x-webui-client', b'browser'))
+            return HTTPConnection(
+                {
+                    'type': scope,
+                    'method': method,
+                    'headers': headers,
+                    'query_string': f'transport={transport}'.encode(),
+                    'scheme': 'http',
+                    'server': ('test.local', 80),
+                    'path': '/ws/socket.io/',
+                }
+            )
+
+        self.assertEqual(await socket_token(connection(), None), 'synthetic')
+        self.assertEqual(await socket_token(connection(client=False), 'native'), 'native')
+        self.assertEqual(
+            await socket_token(connection((b'sec-fetch-site', b'same-origin'), client=False), None), 'synthetic'
+        )
+        for request in (
+            connection(client=False),
+            connection((b'origin', b'null')),
+            connection((b'origin', b'https://other.invalid')),
+            connection((b'sec-fetch-site', b'cross-site')),
+            connection((b'sec-fetch-site', b'same-site')),
+            connection(transport='websocket'),
+            connection(scope='websocket'),
+            connection(method='POST'),
+        ):
+            self.assertIsNone(await socket_token(request, None))
+        await async_engine.dispose()
+
+
 class CollaborationTests(unittest.IsolatedAsyncioTestCase):
     async def test_subfolder_writer_cannot_set_the_owners_sharing_mode(self):
         from fastapi import HTTPException
