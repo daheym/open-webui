@@ -135,7 +135,12 @@ def frontend(tree, fork):
                 """
             cp -r /src/. /app
             node_modules/.bin/svelte-kit sync >&2
-            exec node_modules/.bin/svelte-check --tsconfig ./tsconfig.json --output machine
+            # Node can exit before the Docker stdout pipe drains a long report.
+            # Write to a regular file first, then forward the complete report and original status.
+            status=0
+            node_modules/.bin/svelte-check --tsconfig ./tsconfig.json --output machine > /tmp/check.txt || status=$?
+            cat /tmp/check.txt
+            exit "$status"
         """,
             ],
             stdout=stream,
