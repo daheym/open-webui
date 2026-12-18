@@ -231,6 +231,32 @@ def check_chat_protection(page, chat_id):
     print('Chat protection, keyboard, reload, pin independence, unlock and mobile German controls passed.', flush=True)
 
 
+def check_interrupted_folder_load(page):
+    # A navigation can cancel the sidebar request while the saved chat is loading.
+    endpoint = '**/api/v1/folders/'
+    interrupted = Event()
+
+    def cancel(route):
+        if route.request.method != 'GET':
+            return route.fallback()
+        interrupted.set()
+        route.abort('aborted')
+
+    page.route(endpoint, cancel)
+    try:
+        page.reload(wait_until='domcontentloaded')
+        expect(page.locator('[data-context-window]')).to_be_visible(timeout=30000)
+        expect(page.locator('#chat-input')).to_be_visible()
+        assert interrupted.is_set()
+    finally:
+        page.unroute(endpoint, cancel)
+    with page.expect_response(endpoint, timeout=30000) as fetched:
+        page.reload(wait_until='domcontentloaded')
+    assert fetched.value.ok
+    expect(page.locator('[data-context-window]')).to_be_visible(timeout=30000)
+    print('Interrupted sidebar folder request and retry completed.', flush=True)
+
+
 def check_chat(browser, origin, password):
     page, errors = sign_in(browser, origin, password)
     policy = page.request.get(API + '/config').json()
@@ -255,6 +281,9 @@ def check_chat(browser, origin, password):
     assert items[0]['content'][0]['text'].strip() == code
     assert items[1]['content'][0]['text'].strip() == 'Example reasoning.'
     assert items[2]['content'][0]['text'].strip() == ANSWER
+    check_interrupted_folder_load(page)
+    expect(page.get_by_text(ANSWER, exact=True).first).to_be_visible(timeout=30000)
+    assert not errors, errors[:2]
     check_chat_protection(page, chat_id)
     assert not errors, errors[:2]
     page.context.close()

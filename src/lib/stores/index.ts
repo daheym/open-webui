@@ -101,7 +101,7 @@ export {
 	ACTIVITY_LIMIT
 } from './chatList';
 export const tags = writable([]);
-export const folders = writable([]);
+export const folders = writable<FolderDetails[]>([]);
 
 export const selectedFolder = writable<FolderDetails | null>(null);
 

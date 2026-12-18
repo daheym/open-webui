@@ -365,7 +365,7 @@
 		let target = removed
 			? neighbors.map((id) => document.getElementById(id)).find(Boolean)
 			: document.getElementById(`sidebar-chat-menu-${id}`);
-		const folderList: { id: string; parent_id: string | null }[] = $folders;
+		const folderList = $folders ?? [];
 		while (!target && folderId) {
 			target = document.getElementById(`folder-${folderId}-expand-button`);
 			folderId = folderList.find((folder) => folder.id === folderId)?.parent_id ?? null;

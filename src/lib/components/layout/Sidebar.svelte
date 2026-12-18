@@ -615,6 +615,8 @@
 		const folderList = await getFolders(getAccessToken()).catch((error) => {
 			return [];
 		});
+		// Navigating away can interrupt the request and return null. Keep the last list.
+		if (!Array.isArray(folderList)) return;
 		_folders.set(folderList.sort((a, b) => b.updated_at - a.updated_at));
 
 		const folderMap: Record<string, any> = {};

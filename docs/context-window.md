@@ -53,6 +53,11 @@ the model is offline or returns no summary, the existing context stays
 intact. Reconnect the model and try again. Refresh the page if its model
 list is stale.
 
+The model-connected trial loads its feature settings at startup. The
+offline profile honors saved settings in an existing database. If that
+profile previously had compaction disabled, enable context compaction in
+the admin features to show the button. The manual-only flag still applies.
+
 For another deployment, enable context compaction in the admin features
 and set `CONTEXT_COMPACTION_MANUAL_ONLY=true` on the server to use this
 behavior. On a new installation `ENABLE_CONTEXT_COMPACTION=true` supplies
