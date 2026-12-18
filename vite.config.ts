@@ -6,6 +6,8 @@ import { resolveThirdPartyNotices } from './scripts/third-party-notices.js';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
 
 const backendTarget = process.env.WEBUI_BACKEND_URL || 'http://localhost:8080';
+// The isolated Docker proxy must preserve the browser's host for same-origin session checks.
+const changeOrigin = !process.env.WEBUI_BACKEND_URL;
 const buildInfo = resolveBuildInfo();
 
 const { notices, licensesText } = await resolveThirdPartyNotices();
@@ -70,24 +72,24 @@ export default defineConfig({
 		proxy: {
 			'/api': {
 				target: backendTarget,
-				changeOrigin: true,
+				changeOrigin,
 				ws: true
 			},
 			'/ollama': {
 				target: backendTarget,
-				changeOrigin: true
+				changeOrigin
 			},
 			'/openai': {
 				target: backendTarget,
-				changeOrigin: true
+				changeOrigin
 			},
 			'/oauth': {
 				target: backendTarget,
-				changeOrigin: true
+				changeOrigin
 			},
 			'/ws': {
 				target: backendTarget,
-				changeOrigin: true,
+				changeOrigin,
 				ws: true
 			}
 		}

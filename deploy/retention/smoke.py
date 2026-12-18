@@ -5,6 +5,7 @@ import os
 import sqlite3
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
@@ -33,14 +34,19 @@ with httpx.Client(base_url='http://127.0.0.1:8080', trust_env=False, timeout=120
     url = '/api/v1/admin/data-retention'
     assert client.get(url + '/status').status_code in (401, 403)
     if sys.argv[2] == 'browser':
-        # A browser with no cookies may open the sign-in page from the managed origin.
-        response = client.post(
-            '/api/v1/auths/sessions/refresh/browser',
-            headers={'Origin': os.environ['WEBUI_URL']},
-            json={'request_id': str(uuid4())},
-        )
-        assert response.raise_for_status().json() is None
-        print('Browser sign-in origin accepted.')
+        # Check each proxy's Host/Origin pair without any credentials.
+        refresh = '/api/v1/auths/sessions/refresh/browser'
+        for origin in os.environ['CORS_ALLOW_ORIGIN'].split(';'):
+            assert origin.startswith('http://') and '*' not in origin
+            response = client.post(
+                refresh,
+                headers={'Origin': origin, 'Host': urlsplit(origin).netloc},
+                json={'request_id': str(uuid4())},
+            )
+            assert response.raise_for_status().json() is None
+        denied = client.post(refresh, headers={'Origin': 'http://other.invalid'}, json={'request_id': str(uuid4())})
+        assert denied.status_code == 403
+        print('Local browser origins accepted and foreign origin rejected.')
     auth = {'email': 'retention@example.org', 'password': (root / '.test-password').read_text()}
     login = client.post('/api/v1/auths/signin', json=auth).raise_for_status().json()
     client.headers['Authorization'] = 'Bearer ' + login['token']

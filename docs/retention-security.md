@@ -69,7 +69,9 @@ v0.14.2 uses HTTP-only cookies. Use HTTPS for real users, a private signing
 key, an exact canonical URL and explicit CORS origins. A different port
 alone cannot isolate cookies. Use a separate hostname or browser profile
 for the test site. Keep the optional HTTP listener restricted to a trusted
-subnet and synthetic data.
+subnet and synthetic data. Only the multi-address development profile leaves
+the WebUI URL empty to use request hosts. Its proxy must preserve the Host
+header and each allowed origin must be explicit.
 
 For [polling on plain HTTP](https://github.com/open-webui/open-webui/pull/36702)
 the fork accepts the explicit browser marker on HTTP polling GETs when

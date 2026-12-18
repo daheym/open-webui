@@ -305,6 +305,7 @@ class Stack:
                 print(f'{which} offline snapshot SHA256 {checksum}', flush=True)
                 started = True
                 self.start(token)
+                self.smoke('')
                 self.script('verify.py')
                 self.script('chat.py', 'create')
                 self.compose('restart', 'webui')

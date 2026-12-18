@@ -59,7 +59,8 @@ services:
       WEBUI_AUTH: "true"
       ENABLE_SIGNUP: "false"
       WEBUI_SECRET_KEY_FILE: /app/backend/data/.webui_secret_key
-      WEBUI_URL: http://127.0.0.1:${FORK_PORT:-3001}
+      # Use the request host so the UI and Vite can each authenticate their own sockets.
+      WEBUI_URL: ""
       CORS_ALLOW_ORIGIN: "http://127.0.0.1:${FORK_PORT:-3001};http://127.0.0.1:5173"
       OFFLINE_MODE: "true"
       ENABLE_OPENAI_API: "true"

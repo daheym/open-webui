@@ -18,12 +18,14 @@ aligned with upstream. Record the full fork revision, image ID, base digest,
 lockfile checksums and test reports together before any deployment.
 
 **Plan for a new browser sign-in.** v0.14.2 uses HTTP-only cookies and short-lived
-access tokens. Set the canonical WebUI URL to the browser's actual origin,
+access tokens. For a production deployment set the canonical WebUI URL to the browser's actual origin,
 including scheme and port. Check any saved URL in Admin Settings before changing
 hosts. A persisted value can override the environment. Preserve the signing
 key, test refresh after a restart and check native bearer clients separately.
 Use separate browser profiles for services sharing a hostname. [Cookies can
 cross ports](https://datatracker.ietf.org/doc/html/rfc6265#section-8.5).
+The isolated [development profile](retention-arm64.md#optional-lan-access)
+uses request hosts and a short list of allowed origins for its multiple listeners.
 
 When upgrading from v0.14.0, also review v0.14.1's changes to folder members'
 access to previously saved memories, new notes and automation runs. Review folder
@@ -85,6 +87,11 @@ Three changes still need comparison with the next official release.
 The two PRs are separate cherry-picks beyond the release tag. Remove redundant
 code once the official implementation passes the same tests. Keep origin
 validation and HTTP-only session cookies enabled.
+
+Monitor [#36706](https://github.com/open-webui/open-webui/pull/36706) for lost
+navigation after session expiry. In the simulated expiry test the next login
+opened Home and the original chat URL still returned the complete answer.
+Wait for the upstream navigation fix unless content or access is affected.
 
 Keep inactive integrations out of the default profile. If using Entra SCIM,
 qualify [group membership preservation](https://github.com/open-webui/open-webui/pull/36560)

@@ -131,11 +131,13 @@ address with a source subnet check. Confirm the firewall and actual client
 source addresses before use. HTTP provides no transport encryption. Return
 to loopback with `make fork-up`. The LAN option always uses the offline model.
 
-Use the configured IP and port in the browser. At startup the helper aligns
-`webui.url` in the labeled synthetic database with the selected address so
-that a previous loopback or LAN address cannot prevent sign-in. It leaves
-other saved settings alone. Run `make fork-smoke` after switching. The
-v0.14.2 check includes a browser renewal request from the configured origin.
+Use the configured IP and port in the browser. These profiles serve multiple
+addresses. The helper clears a fixed `webui.url` only in its labeled synthetic
+database, leaving other settings alone. Each browser uses its own request
+host for session and WebSocket checks. Vite preserves that host. The allowed
+origins are the two loopback addresses and, in LAN mode, the selected LAN
+address. Run `make fork-smoke` after switching. It checks each allowed origin
+and verifies that a foreign origin cannot renew a browser session.
 
 ## Troubleshooting
 

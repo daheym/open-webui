@@ -18,7 +18,7 @@ from unittest.mock import patch
 import httpx
 from playwright.sync_api import expect, sync_playwright
 from retention_model import ANSWER, MODEL, Handler
-from retention_origin import set_fixture_origin
+from retention_origin import use_request_origin
 
 BACKEND = Path(__file__).resolve().parents[1]
 BUILD = BACKEND.parent / 'build'
@@ -48,7 +48,8 @@ def isolated_server(root, model_url, listener=None, *, polling=False):
         if listener is None:
             sock.bind(('127.0.0.1', 0))
         url = f'http://127.0.0.1:{sock.getsockname()[1]}'
-        origin = url.replace('127.0.0.1', 'retention.test') if polling else url
+        alias = url.replace('127.0.0.1', 'retention.test')
+        origin = alias if polling else url
         env = {
             k: v
             for k, v in os.environ.items()
@@ -60,7 +61,7 @@ def isolated_server(root, model_url, listener=None, *, polling=False):
             FRONTEND_BUILD_DIR=str(BUILD),
             DATABASE_URL='sqlite:///' + str(root / 'test.db'),
             WEBUI_SECRET_KEY=secret.read_text(),
-            WEBUI_URL=origin,
+            WEBUI_URL='' if polling else origin,
             ENABLE_WEBSOCKET_SUPPORT='false' if polling else 'true',
             ENABLE_OPENAI_API='true',
             OPENAI_API_BASE_URL=model_url,
@@ -71,7 +72,7 @@ def isolated_server(root, model_url, listener=None, *, polling=False):
             USE_SLIM_DOCKER='true',
             STORAGE_PROVIDER='local',
             ENABLE_DB_MIGRATIONS='true',
-            CORS_ALLOW_ORIGIN=origin,
+            CORS_ALLOW_ORIGIN=f'{url};{alias}',
         )
         proc = subprocess.Popen(
             [sys.executable, '-m', 'uvicorn', 'open_webui.main:app', '--fd', str(sock.fileno())],
@@ -125,11 +126,13 @@ def check_replica_claim(root, origin, password, model_url):
             assert history[0]['status'] == 'COMPLETED'
 
 
-def sign_in(browser, origin, password):
+def sign_in(browser, origin, password, sockets=None):
     context = browser.new_context(base_url=origin, locale='en-US')
     page = context.new_page()
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
+    if sockets is not None:
+        page.on('websocket', lambda ws: sockets.append(ws.url) if '/ws/socket.io/' in ws.url else None)
     context.route(
         '**/*',
         lambda route: (
@@ -201,16 +204,17 @@ def check_interrupted_refresh(page):
     print('Interrupted plain HTTP renewal released the tab lock and the session resumed.', flush=True)
 
 
-def check_polling(browser, origin, password):
-    # A non-localhost HTTP origin omits Fetch Metadata on polling GETs.
+def check_http_stream(browser, origin, password, *, polling):
+    # Non-localhost HTTP omits Fetch Metadata. Check both WebSocket and polling.
     # Hold the last chunk until the browser has actually rendered the first.
-    page, errors = sign_in(browser, origin, password)
+    sockets = []
+    page, errors = sign_in(browser, origin, password, sockets)
     assert not page.evaluate('window.isSecureContext')
     finish = Event()
 
     def paused_reply():
         yield {'role': 'assistant'}
-        for part in ('Polling ', 'reply ', 'in progress', '.'):
+        for part in ('Test ', 'reply ', 'in progress', '.'):
             yield {'content': part}
         if finish.wait(30):
             yield {'content': ' Finished.'}
@@ -220,12 +224,15 @@ def check_polling(browser, origin, password):
         try:
             page.locator('#chat-input').fill('Test a streamed reply')
             page.locator('#chat-input').press('Enter')
-            expect(page.get_by_text('Polling reply in progress').first).to_be_visible(timeout=15000)
+            expect(page.get_by_text('Test reply in progress').first).to_be_visible(timeout=15000)
         finally:
             finish.set()
-        expect(page.get_by_text('Polling reply in progress. Finished.').first).to_be_visible(timeout=15000)
-    print('Plain HTTP polling streamed a partial reply and then completed.', flush=True)
-    check_interrupted_refresh(page)
+        expect(page.get_by_text('Test reply in progress. Finished.').first).to_be_visible(timeout=15000)
+    assert len(sockets) == (0 if polling else 1), len(sockets)
+    transport = 'polling' if polling else 'WebSocket'
+    print(f'Plain HTTP {transport} streamed a partial reply and then completed.', flush=True)
+    if polling:
+        check_interrupted_refresh(page)
     assert not errors, errors[:2]
     page.context.close()
 
@@ -311,9 +318,11 @@ def run():
             context.close()
             print('Cookie renewal after restart, retention history and sign-out passed.', flush=True)
             check_chat(browser, origin, password)
+            # Reuse the same database through a second listener, as the Docker profiles do.
+            use_request_origin(root / 'test.db')
+            check_http_stream(browser, origin.replace('127.0.0.1', 'retention.test'), password, polling=False)
         with isolated_server(root, model_url, polling=True) as origin:
-            set_fixture_origin(root / 'test.db', origin)
-            check_polling(browser, origin, password)
+            check_http_stream(browser, origin, password, polling=True)
         browser.close()
 
 

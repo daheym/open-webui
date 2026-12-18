@@ -7,5 +7,4 @@ services:
       ALLOWED_NETWORK: ${FORK_LAN_CIDR:?set the allowed private subnet}
   webui:
     environment:
-      WEBUI_URL: http://${FORK_LAN_IP}:${FORK_PORT:-3001}
-      CORS_ALLOW_ORIGIN: "http://127.0.0.1:${FORK_PORT:-3001};http://${FORK_LAN_IP}:${FORK_PORT:-3001}"
+      CORS_ALLOW_ORIGIN: "http://127.0.0.1:${FORK_PORT:-3001};http://127.0.0.1:5173;http://${FORK_LAN_IP}:${FORK_PORT:-3001}"

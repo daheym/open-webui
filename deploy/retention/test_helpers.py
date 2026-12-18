@@ -135,9 +135,11 @@ class Deployment(unittest.TestCase):
                 self.assertTrue(config['networks']['default']['internal'])
                 self.assertEqual(config['volumes']['data']['name'], stack.volume)
                 self.assertEqual(services['webui']['environment']['DATA_RETENTION_FORCE_DRY_RUN'], 'true')
-                origin = 'http://10.1.2.3:3001' if lan else 'http://127.0.0.1:3001'
-                self.assertEqual(services['webui']['environment']['WEBUI_URL'], origin)
-                self.assertIn(origin, services['webui']['environment']['CORS_ALLOW_ORIGIN'].split(';'))
+                allowed = {'http://127.0.0.1:3001', 'http://127.0.0.1:5173'}
+                if lan:
+                    allowed.add('http://10.1.2.3:3001')
+                self.assertEqual(services['webui']['environment']['WEBUI_URL'], '')
+                self.assertEqual(set(services['webui']['environment']['CORS_ALLOW_ORIGIN'].split(';')), allowed)
                 for name in ('webui', 'fixture'):
                     self.assertNotIn('ports', services[name])
                     self.assertEqual(list(services[name]['networks']), ['default'])
