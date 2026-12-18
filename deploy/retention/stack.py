@@ -204,6 +204,7 @@ class Stack:
         )
         self.compose('up', '-d', '--no-build', '--wait', '--wait-timeout', '210')
         self.wait()
+        self.script(ROOT / 'backend/tests/retention_origin.py')
         print(f'{self.url}  retention@example.org', flush=True)
 
     def wait(self):
@@ -217,14 +218,35 @@ class Stack:
         actual = self.compose('images', '-q', 'webui', capture=True).decode().strip()
         require(inspect('image', actual)['Id'] == inspect('image', self.image)['Id'], 'Unexpected running image')
 
-    def script(self, script, *args):
+    def running_base(self):
+        cid = self.compose('ps', '--status', 'running', '-q', 'webui', capture=True).decode().strip()
+        require(cid, 'Start the isolated backend with make fork-up first')
+        labels = inspect('container', cid)['Config']['Labels']
+        require(labels.get(LABEL) == 'synthetic', 'Expected the synthetic WebUI container')
+        return labels.get('retention.upstream')
+
+    def smoke(self, model):
+        # A checkout can move ahead while an existing dry-run trial is still running.
+        base = self.running_base()
+        if base == RELEASE['PREVIOUS_COMMIT']:
+            tag = RELEASE['PREVIOUS_TAG']
+            head = RELEASE['PREVIOUS_FORK_HEAD']
+        else:
+            require(base == RELEASE['UPSTREAM_COMMIT'], 'Unknown running release. Check make fork-status.')
+            tag = RELEASE['UPSTREAM_TAG']
+            head = RELEASE['FORK_HEAD']
+        print(f'Checking the running {tag} fork at migration {head}', flush=True)
+        protocol = 'browser' if base == RELEASE['UPSTREAM_COMMIT'] else 'legacy'
+        self.script('smoke.py', model, protocol, expected_head=head)
+
+    def script(self, script, *args, expected_head=None):
         self.compose(
             'exec',
             '-T',
             '-e',
             'FIXTURE_ID=' + marker(self.volume),
             '-e',
-            'EXPECTED_HEAD=' + RELEASE['FORK_HEAD'],
+            'EXPECTED_HEAD=' + (expected_head or RELEASE['FORK_HEAD']),
             'webui',
             'python',
             '-',

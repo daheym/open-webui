@@ -5,6 +5,7 @@ import os
 import sqlite3
 import sys
 from pathlib import Path
+from uuid import uuid4
 
 import httpx
 
@@ -31,6 +32,15 @@ with httpx.Client(base_url='http://127.0.0.1:8080', trust_env=False, timeout=120
     client.get('/ready').raise_for_status()
     url = '/api/v1/admin/data-retention'
     assert client.get(url + '/status').status_code in (401, 403)
+    if sys.argv[2] == 'browser':
+        # A browser with no cookies may open the sign-in page from the managed origin.
+        response = client.post(
+            '/api/v1/auths/sessions/refresh/browser',
+            headers={'Origin': os.environ['WEBUI_URL']},
+            json={'request_id': str(uuid4())},
+        )
+        assert response.raise_for_status().json() is None
+        print('Browser sign-in origin accepted.')
     auth = {'email': 'retention@example.org', 'password': (root / '.test-password').read_text()}
     login = client.post('/api/v1/auths/signin', json=auth).raise_for_status().json()
     client.headers['Authorization'] = 'Bearer ' + login['token']

@@ -12,12 +12,13 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 from unittest.mock import patch
 
 import httpx
 from playwright.sync_api import expect, sync_playwright
 from retention_model import ANSWER, MODEL, Handler
+from retention_origin import set_fixture_origin
 
 BACKEND = Path(__file__).resolve().parents[1]
 BUILD = BACKEND.parent / 'build'
@@ -37,7 +38,7 @@ def local_model():
 
 
 @contextmanager
-def isolated_server(root, model_url, listener=None):
+def isolated_server(root, model_url, listener=None, *, polling=False):
     # A restart or second worker uses the same signing key as the first worker.
     secret = root / '.test-key'
     if not secret.exists():
@@ -47,6 +48,7 @@ def isolated_server(root, model_url, listener=None):
         if listener is None:
             sock.bind(('127.0.0.1', 0))
         url = f'http://127.0.0.1:{sock.getsockname()[1]}'
+        origin = url.replace('127.0.0.1', 'retention.test') if polling else url
         env = {
             k: v
             for k, v in os.environ.items()
@@ -58,7 +60,8 @@ def isolated_server(root, model_url, listener=None):
             FRONTEND_BUILD_DIR=str(BUILD),
             DATABASE_URL='sqlite:///' + str(root / 'test.db'),
             WEBUI_SECRET_KEY=secret.read_text(),
-            WEBUI_URL=url,
+            WEBUI_URL=origin,
+            ENABLE_WEBSOCKET_SUPPORT='false' if polling else 'true',
             ENABLE_OPENAI_API='true',
             OPENAI_API_BASE_URL=model_url,
             OPENAI_API_KEY='synthetic',
@@ -68,7 +71,7 @@ def isolated_server(root, model_url, listener=None):
             USE_SLIM_DOCKER='true',
             STORAGE_PROVIDER='local',
             ENABLE_DB_MIGRATIONS='true',
-            CORS_ALLOW_ORIGIN=url,
+            CORS_ALLOW_ORIGIN=origin,
         )
         proc = subprocess.Popen(
             [sys.executable, '-m', 'uvicorn', 'open_webui.main:app', '--fd', str(sock.fileno())],
@@ -90,7 +93,7 @@ def isolated_server(root, model_url, listener=None):
                     time.sleep(0.5)
                 else:
                     raise AssertionError('Readiness timeout')
-            yield url
+            yield origin
         finally:
             proc.terminate()
             proc.wait(timeout=45)
@@ -122,7 +125,7 @@ def check_replica_claim(root, origin, password, model_url):
             assert history[0]['status'] == 'COMPLETED'
 
 
-def check_chat(browser, origin, password):
+def sign_in(browser, origin, password):
     page = browser.new_page(base_url=origin, locale='en-US')
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
@@ -135,9 +138,16 @@ def check_chat(browser, origin, password):
     page.goto('/auth?lang=en-US', wait_until='domcontentloaded')
     page.locator('#email').fill('test@example.org')
     page.locator('#password').fill(password)
-    page.locator('#password').press('Enter')
+    with page.expect_response('**/api/v1/auths/signin') as login:
+        page.locator('#password').press('Enter')
+    assert login.value.ok, login.value.status
     page.add_locator_handler(page.get_by_role('button', name="Okay, Let's Go!"), lambda button: button.click())
     expect(page.locator('#model-selector-model-button')).to_contain_text(MODEL, timeout=30000)
+    return page, errors
+
+
+def check_chat(browser, origin, password):
+    page, errors = sign_in(browser, origin, password)
     policy = page.request.get(API + '/config').json()
     assert policy['retention_days'] == 60 and policy['dry_run']
     prompt = 'Synthetic browser check'
@@ -164,6 +174,34 @@ def check_chat(browser, origin, password):
     print('Browser sign-in, model selection, streaming and saved chat reload passed.', flush=True)
 
 
+def check_polling(browser, origin, password):
+    # A non-localhost HTTP origin omits Fetch Metadata on polling GETs.
+    # Hold the last chunk until the browser has actually rendered the first.
+    page, errors = sign_in(browser, origin, password)
+    assert not page.evaluate('window.isSecureContext')
+    finish = Event()
+
+    def paused_reply():
+        yield {'role': 'assistant'}
+        for part in ('Polling ', 'reply ', 'in progress', '.'):
+            yield {'content': part}
+        if finish.wait(30):
+            yield {'content': ' Finished.'}
+        yield {}
+
+    with patch('retention_model.stream_deltas', paused_reply):
+        try:
+            page.locator('#chat-input').fill('Test a streamed reply')
+            page.locator('#chat-input').press('Enter')
+            expect(page.get_by_text('Polling reply in progress').first).to_be_visible(timeout=15000)
+        finally:
+            finish.set()
+        expect(page.get_by_text('Polling reply in progress. Finished.').first).to_be_visible(timeout=15000)
+    assert not errors, errors[:2]
+    page.close()
+    print('Plain HTTP polling streamed a partial reply and then completed.', flush=True)
+
+
 def run():
     if not (BUILD / 'index.html').exists():
         raise RuntimeError('Build the UI before running the browser test')
@@ -175,7 +213,10 @@ def run():
     ):
         # Keep the canonical origin stable for cookie and websocket validation across restarts.
         listener.bind(('127.0.0.1', 0))
-        browser = pw.chromium.launch(executable_path=shutil.which('chromium'))
+        browser = pw.chromium.launch(
+            executable_path=shutil.which('chromium'),
+            args=['--host-resolver-rules=MAP retention.test 127.0.0.1', '--no-proxy-server'],
+        )
         root = Path(temp)
         with isolated_server(root, model_url, listener) as origin:
             context = browser.new_context(base_url=origin, locale='en-US', color_scheme='dark')
@@ -242,6 +283,9 @@ def run():
             context.close()
             print('Cookie renewal after restart, retention history and sign-out passed.', flush=True)
             check_chat(browser, origin, password)
+        with isolated_server(root, model_url, polling=True) as origin:
+            set_fixture_origin(root / 'test.db', origin)
+            check_polling(browser, origin, password)
         browser.close()
 
 

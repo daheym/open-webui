@@ -144,9 +144,10 @@ def tests(ref, revision, image):
 
 
 def serve_ui(stack, ref):
+    require(stack.check(ports=False), 'Start the isolated backend with make fork-up first')
     require(
-        stack.check(ports=False) and stack.compose('ps', '--status', 'running', '-q', 'webui', capture=True),
-        'Start the isolated backend with make fork-up first',
+        stack.running_base() == RELEASE['UPSTREAM_COMMIT'],
+        'The running backend uses a different login protocol. Use matching sources or upgrade the test stack first.',
     )
     with tempfile.TemporaryDirectory() as temp:
         tree = Path(temp) / 'source'
@@ -196,7 +197,7 @@ def main():
             return backup(local, token)
         if action == 'smoke':
             require(token, 'Run make fork-up first')
-            return local.script('smoke.py', os.getenv('FORK_MODEL_ID', ''))
+            return local.smoke(os.getenv('FORK_MODEL_ID', ''))
         if action == 'password':
             require(token, 'Missing synthetic volume')
             local.compose('exec', '-T', 'webui', 'cat', '/app/backend/data/.test-password')

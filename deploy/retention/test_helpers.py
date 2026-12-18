@@ -80,6 +80,18 @@ class Deployment(unittest.TestCase):
         self.assertEqual(migration_heads(), {RELEASE['FORK_HEAD']})
         self.assertEqual(migration_heads(RELEASE['UPSTREAM_COMMIT']), {RELEASE['UPSTREAM_HEAD']})
 
+    def test_smoke_checks_the_running_fork_schema(self):
+        stack = Stack('unused')
+        for base, head, protocol in [
+            ('UPSTREAM_COMMIT', 'FORK_HEAD', 'browser'),
+            ('PREVIOUS_COMMIT', 'PREVIOUS_FORK_HEAD', 'legacy'),
+        ]:
+            with patch.object(stack, 'running_base', return_value=RELEASE[base]), patch.object(stack, 'script') as run:
+                stack.smoke('')
+                run.assert_called_once_with('smoke.py', '', protocol, expected_head=RELEASE[head])
+        with patch.object(stack, 'running_base', return_value=None), self.assertRaises(RuntimeError):
+            stack.smoke('')
+
     def test_release_preview_detects_diverging_migrations(self):
         from manage import preview_merge
 
@@ -123,6 +135,9 @@ class Deployment(unittest.TestCase):
                 self.assertTrue(config['networks']['default']['internal'])
                 self.assertEqual(config['volumes']['data']['name'], stack.volume)
                 self.assertEqual(services['webui']['environment']['DATA_RETENTION_FORCE_DRY_RUN'], 'true')
+                origin = 'http://10.1.2.3:3001' if lan else 'http://127.0.0.1:3001'
+                self.assertEqual(services['webui']['environment']['WEBUI_URL'], origin)
+                self.assertIn(origin, services['webui']['environment']['CORS_ALLOW_ORIGIN'].split(';'))
                 for name in ('webui', 'fixture'):
                     self.assertNotIn('ports', services[name])
                     self.assertEqual(list(services[name]['networks']), ['default'])
