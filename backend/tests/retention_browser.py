@@ -126,10 +126,11 @@ def check_replica_claim(root, origin, password, model_url):
 
 
 def sign_in(browser, origin, password):
-    page = browser.new_page(base_url=origin, locale='en-US')
+    context = browser.new_context(base_url=origin, locale='en-US')
+    page = context.new_page()
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
-    page.route(
+    context.route(
         '**/*',
         lambda route: (
             route.continue_() if route.request.url.startswith((origin + '/', 'blob:', 'data:')) else route.abort()
@@ -170,8 +171,34 @@ def check_chat(browser, origin, password):
     assert items[1]['content'][0]['text'].strip() == 'Example reasoning.'
     assert items[2]['content'][0]['text'].strip() == ANSWER
     assert not errors, errors[:2]
-    page.close()
+    page.context.close()
     print('Browser sign-in, model selection, streaming and saved chat reload passed.', flush=True)
+
+
+def check_interrupted_refresh(page):
+    # Upstream #36703. Stop a second tab before it sends its request so it
+    # cannot rotate the cookie. A closed tab must release its storage lock.
+    tab = page.context.new_page()
+    tab.add_init_script("""
+        const send = window.fetch.bind(window);
+        window.fetch = (...args) => {
+            if (String(args[0]).endsWith('/api/v1/auths/sessions/refresh/browser')) {
+                window.refreshWaiting = true;
+                return new Promise(() => {});
+            }
+            return send(...args);
+        };
+    """)
+    tab.goto('/', wait_until='domcontentloaded')
+    tab.wait_for_function('() => window.refreshWaiting === true')
+    assert tab.evaluate("!!localStorage.getItem('webui-session-lock')")
+    tab.close()
+    page.wait_for_function("() => !localStorage.getItem('webui-session-lock')", timeout=5000)
+    with page.expect_response('**/api/v1/auths/sessions/refresh/browser') as renewed:
+        page.reload(wait_until='domcontentloaded')
+    assert renewed.value.ok and renewed.value.json()['expires_at']
+    expect(page.locator('#model-selector-model-button')).to_contain_text(MODEL, timeout=30000)
+    print('Interrupted plain HTTP renewal released the tab lock and the session resumed.', flush=True)
 
 
 def check_polling(browser, origin, password):
@@ -197,9 +224,10 @@ def check_polling(browser, origin, password):
         finally:
             finish.set()
         expect(page.get_by_text('Polling reply in progress. Finished.').first).to_be_visible(timeout=15000)
-    assert not errors, errors[:2]
-    page.close()
     print('Plain HTTP polling streamed a partial reply and then completed.', flush=True)
+    check_interrupted_refresh(page)
+    assert not errors, errors[:2]
+    page.context.close()
 
 
 def run():
