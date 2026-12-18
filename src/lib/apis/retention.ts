@@ -34,10 +34,11 @@ export type Status = {
 	errors: Record<string, number>[];
 };
 
-export async function retention<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
 	const token = getAccessToken();
-	const response = await fetch(`${WEBUI_API_BASE_URL}/admin/data-retention/${path}`, {
+	const response = await fetch(`${WEBUI_API_BASE_URL}/${path}`, {
 		method,
+		cache: 'no-store',
 		credentials: 'include',
 		headers: {
 			'Content-Type': 'application/json',
@@ -48,3 +49,14 @@ export async function retention<T>(path: string, method = 'GET', body?: unknown)
 	if (!response.ok) throw new Error(String(response.status));
 	return response.json();
 }
+
+export function retention<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+	return request<T>(`admin/data-retention/${path}`, method, body);
+}
+
+type ChatProtection = { protected: boolean; pinned: boolean };
+const chatPath = (id: string) => `chats/${encodeURIComponent(id)}/retention-protection`;
+
+export const getChatProtection = (id: string) => request<ChatProtection>(chatPath(id));
+export const setChatProtection = (id: string, enabled: boolean) =>
+	request<ChatProtection>(chatPath(id), 'PUT', { protected: enabled });

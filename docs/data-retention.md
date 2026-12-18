@@ -9,12 +9,37 @@ For the DGX Spark use the [isolated ARM64 runbook](retention-arm64.md).
 Its image and Compose project enforce dry-run mode. Production deployment and
 destructive activation each require separate approval.
 
+## Keep a chat and its files
+
+In the sidebar, open **…** on a saved chat you own and choose **Protect** beside
+**Pin**. The same lock is available in the open chat's **…** menu. A closed
+padlock beside the title confirms that you set a lock. In German, the actions
+are **Schützen** and **Schutz aufheben**.
+
+The lock keeps the chat, its messages and its attached files, including their
+indexed content, out of retention cleanup. It also covers later attachments
+while they remain linked. It works for archived chats and stays in place if
+you pin, unpin or move a chat. A lock doesn't move the chat in the list or
+change its activity date. You can still delete a chat or file yourself.
+Sharing and access permissions stay the same.
+
+Choose **Unprotect** to remove the lock. The ordinary rules apply immediately.
+An already expired chat can be eligible at the next cleanup. A pinned chat
+still has the protection of **Protect pinned chats** when that option is on.
+A lock always takes precedence over that option. In reports an expired chat
+with both protections counts once under **Chats protected by a lock**.
+
+Locks belong to individual saved chats. Copies and imported chats start
+unlocked. Check the lock on the original before relying on it, especially
+when cleanup is already running. A completed deletion cannot be reversed
+by setting a lock.
+
 ## Activation
 
 1. Make a consistent backup of the application database, uploaded objects and vector data. Verify that restoration works.
 2. Deploy the same image on every worker with dry-run enabled. Check the next run and the configured timezone.
 3. Save the settings and preview cleanup. Run a dry-run and inspect **Cleanup history**, including skipped resources and errors.
-4. Verify the protection rules against synthetic fixtures with known pinned chats, shared files, knowledge documents, images and recent messages. Reports intentionally contain counts rather than titles or messages.
+4. Verify the protection rules against synthetic fixtures with locked and pinned chats, shared files, knowledge documents, images and recent messages. Reports contain counts only.
 5. Only on a separately approved deployment without the dry-run lock, disable dry-run, save and confirm. Automatic runs can now permanently delete data. Manual deletion requires separate confirmation. Saving any destructive policy requires confirmation again.
 6. Monitor the first destructive run. Check the pending file count, retry exhaustion, application logs, database load and storage metrics. Re-enable dry-run if results are unexpected.
 
@@ -75,8 +100,9 @@ external cron job or queue service is required.
   Chat creation and update must be strictly earlier. Recent message creation,
   message updates and attachment links protect the chat. Reads and private view
   state do not extend retention. An exact boundary is retained.
-- Pinned chats are protected by default. Turning off that option includes expired
-  pinned chats. Archived chats are included unless excluded. Pending timers,
+- Explicitly locked chats are always protected. Pinned chats are protected by
+  default. Turning off that option includes expired pins without a lock.
+  Archived chats are included unless excluded. Pending timers,
   unfinished messages, active runs, internal chats, parents of child chats and
   chats without a recognized owner are held back. This can leave stale internal
   conversations for manual review.
@@ -116,6 +142,18 @@ external cron job or queue service is required.
   Unverified responses, incomplete pagination and unavailable providers leave
   pending work. An unindexed upload has no recorded collection to remove.
   Validate the actual provider version and metadata on staging before activation.
+
+## Chat owner API
+
+Use the normal authenticated session at
+`/api/v1/chats/{id}/retention-protection`. GET returns the current state,
+for example `{"protected":true,"pinned":false}`. PUT accepts exactly
+`{"protected":true}` or `{"protected":false}` as JSON and returns the
+resulting state. Retrying the same request is safe. Only the owner may
+use these endpoints. Another account receives 404, including an administrator
+or a member of the same folder. The chat and list responses expose the
+owner's explicit setting as `retention_protected`. Ordinary edits to chat
+content cannot change it.
 
 ## Admin API
 
@@ -178,6 +216,9 @@ and creates three retention tables and a chat-file lookup index. The
 `ce255f3d9fbf` merge joins this branch to the v0.14.1 head `7d2f4b9c1e60`.
 The v0.14.2 merge `94904daed80b` joins the previous fork to the upstream
 nonce revision `a8c3e5f2d917`. Neither merge rewrites retention data.
+Revision `fc3965e6eba7` adds the boolean `chat.retention_protected` with
+a default of false. Existing pins, dates and policy settings are preserved.
+Downgrading past this revision discards the individual locks.
 Check for exactly one head. An older Alembic tree may reject an unknown
 revision on startup. For rollback, restore a coordinated pre-upgrade
 snapshot of all affected stores and keys before starting the matching old

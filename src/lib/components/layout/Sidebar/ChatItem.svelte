@@ -28,6 +28,8 @@
 	import { LinkPreview } from 'bits-ui';
 	import { readable, type Readable } from 'svelte/store';
 	import CheckIcon from '$lib/components/icons/Check.svelte';
+	import LockClosed from '$lib/components/icons/LockClosed.svelte';
+	import { retentionLabel } from '$lib/i18n/retention';
 	import {
 		archiveChatById,
 		cloneChatById,
@@ -79,7 +81,7 @@
 
 	dayjs.extend(relativeTime);
 
-	const i18n = getContext('i18n');
+	const i18n: typeof import('$lib/i18n').default = getContext('i18n');
 
 	const dispatch = createEventDispatcher();
 	const chatSelection = getContext<
@@ -107,6 +109,7 @@
 	export let updatedAt: number | null = null;
 	export let lastReadAt: number | null = null;
 	export let archived = false;
+	export let retentionProtected = false;
 	export let active = false;
 	export let pendingApproval = false;
 
@@ -642,7 +645,7 @@
 </script>
 
 {#snippet chatItemContent()}
-	{#if pendingApproval || active || unread || showIcon}
+	{#if pendingApproval || active || unread || (showIcon && !retentionProtected)}
 		<div class="shrink-0 self-center {showIcon ? 'pe-2.5' : 'pe-2'}">
 			<div class="{showIcon ? 'size-3.5' : 'size-3'} flex items-center justify-center">
 				{#if pendingApproval}
@@ -821,6 +824,16 @@
 						bind:overflowOpen
 					/>
 				</div>
+			{/if}
+			{#if retentionProtected && !readonly}
+				<span
+					class="me-2 flex shrink-0 self-center text-base-500 dark:text-base-400"
+					role="img"
+					aria-label={retentionLabel($i18n, 'chat_locked')}
+					title={retentionLabel($i18n, 'chat_locked')}
+				>
+					<LockClosed className="size-3.5" strokeWidth="1.8" />
+				</span>
 			{/if}
 			{#if $mobile}
 				<a

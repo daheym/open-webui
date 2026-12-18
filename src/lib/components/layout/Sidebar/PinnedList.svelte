@@ -107,6 +107,7 @@
 					createdAt={item.chat.created_at}
 					updatedAt={item.chat.updated_at}
 					lastReadAt={item.chat.last_read_at}
+					retentionProtected={item.chat.retention_protected === true}
 					active={item.chat.active ?? false}
 					pendingApproval={item.chat.pending_approval ?? false}
 					{shiftKey}

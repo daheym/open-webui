@@ -1,15 +1,17 @@
-"""Administrative control plane. No request accepts resource identifiers for deletion."""
+"""Owner protection and administrative retention policy. No caller supplies deletion targets."""
 
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from open_webui.internal.db import AsyncSessionLocal
+from open_webui.models.chats import Chat
 from open_webui.models.retention import Job, Policy, RetentionFile, RetentionJob, RetentionState
+from open_webui.socket.main import emit_to_users
 from open_webui.utils import retention
-from open_webui.utils.auth import get_admin_user
+from open_webui.utils.auth import get_admin_user, get_verified_user
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 
 async def require_json(request: Request):
@@ -20,6 +22,52 @@ async def require_json(request: Request):
 
 
 router = APIRouter(dependencies=[Depends(get_admin_user), Depends(require_json)])
+chat_router = APIRouter(dependencies=[Depends(require_json)])
+
+
+class ChatProtection(BaseModel):
+    model_config = ConfigDict(extra='forbid', strict=True)
+    protected: bool
+
+
+class ChatProtectionStatus(ChatProtection):
+    pinned: bool
+
+
+def protection_status(row) -> ChatProtectionStatus:
+    if row is None:
+        raise HTTPException(404, 'Chat not found')
+    return ChatProtectionStatus(protected=row.retention_protected, pinned=bool(row.pinned))
+
+
+@chat_router.get('/{id}/retention-protection')
+async def chat_protection(id: str, user=Depends(get_verified_user)) -> ChatProtectionStatus:
+    # One small read for both controls when a chat menu opens.
+    async with AsyncSessionLocal() as db:
+        query = select(Chat.retention_protected, Chat.pinned).where(Chat.id == id, Chat.user_id == user.id)
+        return protection_status((await db.execute(query)).one_or_none())
+
+
+@chat_router.put('/{id}/retention-protection')
+async def set_chat_protection(id: str, form: ChatProtection, user=Depends(get_verified_user)) -> ChatProtectionStatus:
+    # The owner check and the write are atomic with respect to the cleanup worker's
+    # chat row lock. Changing protection must never refresh the inactivity clock.
+    async with AsyncSessionLocal.begin() as db:
+        query = (
+            update(Chat)
+            .where(Chat.id == id, Chat.user_id == user.id)
+            .values(retention_protected=form.protected)
+            .returning(Chat.retention_protected, Chat.pinned)
+        )
+        saved = protection_status((await db.execute(query)).one_or_none())
+
+    # Notify only the owner's sessions, after the write commits.
+    await emit_to_users(
+        'events',
+        {'chat_id': id, 'data': {'type': 'chat:list', 'data': {'retention_protected': saved.protected}}},
+        [user.id],
+    )
+    return saved
 
 
 class Save(Policy):

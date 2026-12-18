@@ -46,6 +46,7 @@
 		setAllChatsRead,
 		setChatActive,
 		setChatReadAt,
+		setChatRetentionProtected,
 		chatListView,
 		setChatListView
 	} from '$lib/stores/chatList';
@@ -1216,6 +1217,7 @@
 			data: {
 				active?: boolean;
 				pending_approval?: boolean;
+				retention_protected?: boolean;
 				folder_id?: string | null;
 				last_read_at?: number;
 				folder_unread_counts?: Record<string, number>;
@@ -1247,6 +1249,10 @@
 				await refreshChatRows();
 			}
 		} else if (event.data?.type === 'chat:list') {
+			if (typeof event.data.data?.retention_protected === 'boolean') {
+				setChatRetentionProtected(event.chat_id, event.data.data.retention_protected);
+				return;
+			}
 			if (typeof event.data.data?.last_read_at === 'number')
 				updateFolderChatLists({ id: event.chat_id, last_read_at: event.data.data.last_read_at });
 			const eventData = event.data.data ?? {};
@@ -2449,6 +2455,7 @@
 																	updatedAt={chat.updated_at}
 																	lastReadAt={chat.last_read_at}
 																	archived={chat.archived === true}
+																	retentionProtected={chat.retention_protected === true}
 																	active={chat.active ?? false}
 																	pendingApproval={chat.pending_approval ?? false}
 																	{shiftKey}

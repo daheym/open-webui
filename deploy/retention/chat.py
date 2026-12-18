@@ -50,6 +50,9 @@ with httpx.Client(base_url='http://127.0.0.1:8080', trust_env=False, timeout=60)
             token = viewer.post('/api/v1/auths/signin', json=credentials).raise_for_status().json()['token']
             viewer.headers['Authorization'] = 'Bearer ' + token
             assert viewer.get('/api/v1/admin/data-retention/status').status_code in (401, 403)
+            protection = chat_api + 'expired/retention-protection'
+            assert viewer.get(protection).status_code == 404
+            assert viewer.put(protection, json={'protected': True}).status_code == 404
             if name == 'member':
                 assert viewer.get(memory_url).raise_for_status().json()[0]['content'] == 'Shared fixture memory'
                 assert viewer.get(note_url).raise_for_status().json()['title'] == 'Shared test note'
@@ -95,6 +98,8 @@ with httpx.Client(base_url='http://127.0.0.1:8080', trust_env=False, timeout=60)
         }
         chat = {'title': 'Restart test', 'models': [model], 'history': {'messages': history, 'currentId': assistant}}
         key = client.post(chat_api + 'new', json={'chat': chat}).raise_for_status().json()['id']
+        locked = client.put(chat_api + key + '/retention-protection', json={'protected': True}).raise_for_status()
+        assert locked.json() == {'protected': True, 'pinned': False}
         assert client.post(chat_api + key + '/pin').raise_for_status().json()['pinned']
         share = client.post(chat_api + key + '/share').raise_for_status().json()['share_id']
         assert share
@@ -113,7 +118,7 @@ with httpx.Client(base_url='http://127.0.0.1:8080', trust_env=False, timeout=60)
         assert sys.argv[1:] == ['reload']
         key, assistant, share, file_id = json.loads(state.read_text())
     stored = client.get(chat_api + key).raise_for_status().json()
-    assert stored['pinned'] and stored['share_id'] == share
+    assert stored['retention_protected'] and stored['pinned'] and stored['share_id'] == share
     assert stored['chat']['history']['messages'][assistant]['content'].startswith('Synthetic reply.')
     assert client.get(files_api + file_id + '/content').raise_for_status().content == text.encode()
     query = {'collection_name': 'file-' + file_id, 'query': 'Where is the notebook?', 'k': 1}
@@ -126,4 +131,4 @@ with httpx.Client(base_url='http://127.0.0.1:8080', trust_env=False, timeout=60)
         client.delete(files_api + file_id).raise_for_status()
         assert client.get(files_api + file_id).status_code == 404
         state.unlink()
-    print('Chat', sys.argv[1], 'passed with model listing, history, pin, share, file and retrieval.')
+    print('Chat', sys.argv[1], 'passed with model listing, history, pin, lock, share, file and retrieval.')

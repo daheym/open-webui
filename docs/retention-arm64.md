@@ -38,7 +38,8 @@ commands. Port 3000 is reserved.
 
 1. Select `offline-test-model`. The OpenAI-compatible test service always returns a short synthetic response. It supports streaming and needs no API key.
 2. Open **Settings → Admin → Database → Data retention policy** or [go directly to the page](http://127.0.0.1:3001/settings/admin/database). On the unchanged fixture the preview identifies two chats and one 9-byte file. It leaves them in place. The scheduled job defaults to 03:00 Europe/Berlin.
-3. Run `make fork-smoke`. It checks the migration revision, login, admin access, forced dry-run, model list and streamed response. It leaves the policy and saved chat history alone. It recognizes the previous v0.14.1 trial and reports which release it checks.
+3. On the build with chat locks, open **… → Protect** beside **Pin** on **Synthetic expired**. Reload and verify the padlock in the sidebar. Repeat the preview after ten seconds. With the default policy it now finds one eligible chat and zero eligible files. Choose **Unprotect** to restore the fixture.
+4. Run `make fork-smoke`. It checks the migration revision, login, admin access, forced dry-run, model list and streamed response. It leaves the policy and saved chat history alone. It recognizes the previous v0.14.1 trial and reports which release it checks.
 
 `make fork-up` builds or reuses the image identified by the Git commit,
 initializes a fresh labeled data volume from the pinned official image on

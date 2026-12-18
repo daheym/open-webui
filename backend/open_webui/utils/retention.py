@@ -179,6 +179,7 @@ def eligible(policy, cutoff):
         Chat.timer_at.is_(None),
         Chat.meta['internal'].as_boolean().is_not(True),
         Chat.id.not_in(select(parent).where(parent.is_not(None))),
+        Chat.retention_protected.is_(False),
         Chat.pinned.is_not(True) if policy.protect_pinned else True,
         True if policy.include_archived else Chat.archived.is_(False),
     )
@@ -214,10 +215,15 @@ class Execution:
         async with self.transaction(read_only=True) as db:
             count = select(func.count()).select_from(Chat)
             self.report.scanned = await db.scalar(count)
-            old = count.where(*expired(self.cutoff))
-            self.report.expired = await db.scalar(old)
+            # Count an expired chat with both protections once, under its explicit lock.
+            counts = select(
+                func.count(),
+                func.count().filter(Chat.retention_protected.is_(True)),
+                func.count().filter(Chat.retention_protected.is_(False), Chat.pinned.is_(True)),
+            ).where(*expired(self.cutoff))
+            self.report.expired, self.report.locked, pinned = (await db.execute(counts)).one()
             if self.policy.protect_pinned:
-                self.report.pinned = await db.scalar(old.where(Chat.pinned.is_(True)))
+                self.report.pinned = pinned
             ids = list(
                 await db.scalars(
                     select(Chat.id)

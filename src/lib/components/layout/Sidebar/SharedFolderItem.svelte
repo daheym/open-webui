@@ -136,6 +136,7 @@
 						createdAt={chat.created_at}
 						updatedAt={chat.updated_at}
 						lastReadAt={chat.last_read_at}
+						retentionProtected={chat.retention_protected === true}
 						active={chat.active ?? false}
 						pendingApproval={chat.pending_approval ?? false}
 						ownerName={chat.owner_name}

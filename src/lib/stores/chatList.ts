@@ -7,6 +7,7 @@ import { renameChatTabs } from './chatViewStates';
 
 type ChatListItem = {
 	id: string;
+	retention_protected?: boolean;
 	pending_approval?: boolean;
 	[key: string]: unknown;
 };
@@ -176,6 +177,15 @@ export const refreshFolderChatLists = async (
 export const setChatTitle = (id: string, title: string) => {
 	updateFolderChatLists({ id, title });
 	renameChatTabs(id, title);
+};
+
+// Protection does not change order or membership. Keep the current page and scroll position.
+export const setChatRetentionProtected = (id: string, enabled: boolean) => {
+	const patch = { id, retention_protected: enabled };
+	const apply = (chat: ChatListItem) => (chat.id === id ? { ...chat, ...patch } : chat);
+	chatsStore.update((items) => (items ? items.map(apply) : items));
+	pinnedChatsStore.update((items) => items.map(apply));
+	updateFolderChatLists(patch);
 };
 
 export const refreshSidebar = async (token: string = '') => {

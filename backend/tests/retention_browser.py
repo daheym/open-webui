@@ -150,6 +150,83 @@ def sign_in(browser, origin, password, sockets=None):
     return page, errors
 
 
+def check_chat_protection(page, chat_id):
+    row = page.locator(f'[data-sidebar-chat-id="{chat_id}"]')
+    menu = row.locator('[name="sidebar-chat-menu"]')
+    lock = row.get_by_role('img', name='This chat and its files are protected from retention cleanup.')
+    endpoint = f'/api/v1/chats/{chat_id}/retention-protection'
+
+    def item(name):
+        return page.get_by_role('menuitem', name=name, exact=True)
+
+    def change(enabled, keyboard=False):
+        button = item('Protect' if enabled else 'Unprotect')
+        expect(button).to_be_visible()
+        with page.expect_response('**' + endpoint) as result:
+            if keyboard:
+                button.press('Enter')
+            else:
+                button.click()
+        assert result.value.request.method == 'PUT' and result.value.ok
+        assert 'authorization' not in result.value.request.headers
+        assert result.value.json() == {'protected': enabled, 'pinned': False}
+        expect(lock).to_have_count(int(enabled))
+
+    expect(row).to_be_visible(timeout=15000)
+    expect(lock).to_have_count(0)
+    menu.press('Enter')
+    item('Pin').press('ArrowDown')
+    expect(item('Protect')).to_be_focused()
+    change(True, keyboard=True)
+    page.reload(wait_until='domcontentloaded')
+    expect(lock).to_be_visible(timeout=15000)
+    # A failed unlock must not make the chat look unprotected.
+    row.hover()
+    menu.click()
+    expect(item('Unprotect')).to_be_visible()
+    page.route('**' + endpoint, lambda route: route.fulfill(status=503, json={}), times=1)
+    item('Unprotect').click()
+    expect(page.get_by_text('Could not change protection. Reopen the chat menu to check its status.')).to_be_visible()
+    expect(lock).to_be_visible()
+    assert page.request.get(endpoint).json() == {'protected': True, 'pinned': False}
+    # Moving between lists and toggling a pin must both preserve the lock.
+    for action in ('Pin', 'Unpin'):
+        row.hover()
+        menu.click()
+        expect(item('Unprotect')).to_be_visible()
+        with page.expect_response('**/api/v1/chats/pinned') as pins:
+            item(action).click()
+        assert any(chat['id'] == chat_id and chat['retention_protected'] for chat in pins.value.json()) == (
+            action == 'Pin'
+        )
+        expect(lock).to_be_visible()
+    page.locator('#chat-context-menu-button').click()
+    change(False)
+    assert page.request.get(endpoint).json() == {'protected': False, 'pinned': False}
+
+    # An API client can change protection while the owner has another tab open.
+    origin = page.evaluate('location.origin')
+    for enabled in (True, False):
+        response = page.request.put(endpoint, data={'protected': enabled}, headers={'Origin': origin})
+        assert response.ok
+        expect(lock).to_have_count(int(enabled))
+
+    # Reopen immediately, including while the previous menu can still be fading out.
+    page.set_viewport_size({'width': 375, 'height': 720})
+    page.goto(f'/c/{chat_id}?lang=de-DE', wait_until='domcontentloaded')
+    page.locator('#sidebar-toggle-button:visible').first.click()
+    badge = row.get_by_role('img', name='Dieser Chat und seine Dateien sind vor der Bereinigung geschützt.')
+    for label, enabled in [('Schützen', True), ('Schutz aufheben', False)]:
+        menu.click()
+        action = item(label)
+        expect(action).to_be_in_viewport(ratio=1)
+        with page.expect_response('**' + endpoint) as result:
+            action.click()
+        assert result.value.request.method == 'PUT' and result.value.json() == {'protected': enabled, 'pinned': False}
+        expect(badge).to_have_count(int(enabled))
+    print('Chat protection, keyboard, reload, pin independence, unlock and mobile German controls passed.', flush=True)
+
+
 def check_chat(browser, origin, password):
     page, errors = sign_in(browser, origin, password)
     policy = page.request.get(API + '/config').json()
@@ -162,6 +239,7 @@ def check_chat(browser, origin, password):
         page.locator('#chat-input').press('Enter')
         expect(page.get_by_text(ANSWER, exact=True).first).to_be_visible(timeout=30000)
         page.wait_for_url('**/c/*', timeout=15000)
+        page.evaluate("localStorage.setItem('sidebar', 'true')")
         page.reload(wait_until='domcontentloaded')
         for text in (prompt, ANSWER):
             expect(page.get_by_text(text, exact=True).first).to_be_visible(timeout=30000)
@@ -173,6 +251,7 @@ def check_chat(browser, origin, password):
     assert items[0]['content'][0]['text'].strip() == code
     assert items[1]['content'][0]['text'].strip() == 'Example reasoning.'
     assert items[2]['content'][0]['text'].strip() == ANSWER
+    check_chat_protection(page, chat_id)
     assert not errors, errors[:2]
     page.context.close()
     print('Browser sign-in, model selection, streaming and saved chat reload passed.', flush=True)
@@ -279,6 +358,7 @@ def run():
             assert preview.value.status == 202
             assert 'authorization' not in preview.value.request.headers
             expect(page.get_by_text('COMPLETED', exact=True)).to_be_visible(timeout=15000)
+            expect(page.get_by_text('Chats protected by a lock', exact=True)).to_be_visible()
             button('Cleanup history').click()
             expect(page.locator('summary').filter(has_text='preview')).to_be_visible()
             page.get_by_label('Retention period in days', exact=True).first.select_option(label='60')

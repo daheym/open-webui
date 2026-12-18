@@ -825,6 +825,7 @@ app.include_router(activity.router, prefix='/api/v1/activity', tags=['activity']
 app.include_router(apps.router, prefix='/api/v1/apps', tags=['apps'])
 app.include_router(channels.router, prefix='/api/v1/channels', tags=['channels'])
 app.include_router(retention_router.router, prefix='/api/v1/admin/data-retention', tags=['data-retention'])
+app.include_router(retention_router.chat_router, prefix='/api/v1/chats', tags=['chats'])
 app.include_router(chats.router, prefix='/api/v1/chats', tags=['chats'])
 app.include_router(comments.router, prefix='/api/v1/comments', tags=['comments'])
 app.include_router(notes.router, prefix='/api/v1/notes', tags=['notes'])

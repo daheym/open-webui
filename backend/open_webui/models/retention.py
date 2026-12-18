@@ -114,6 +114,7 @@ class Report(BaseModel):
     expired: int = 0
     eligible_chats: int = 0
     protected_chats: int = 0
+    locked: int = 0
     pinned: int = 0
     knowledge: int = 0
     shared: int = 0

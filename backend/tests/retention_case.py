@@ -109,7 +109,17 @@ class BatchTests(unittest.IsolatedAsyncioTestCase):
                     profile_image_url='/user.png',
                 )
             )
-            db.add(Chat(id=self.chat, user_id=self.owner, created_at=self.old, updated_at=self.old, chat={}, meta={}))
+            db.add(
+                Chat(
+                    id=self.chat,
+                    user_id=self.owner,
+                    title='Fixture',
+                    created_at=self.old,
+                    updated_at=self.old,
+                    chat={},
+                    meta={},
+                )
+            )
         await service.save(Policy(dry_run=False), True)
 
     async def asyncTearDown(self):
@@ -159,6 +169,175 @@ class BatchTests(unittest.IsolatedAsyncioTestCase):
                         updated_at=self.old,
                     )
                 )
+
+    async def test_chat_protection_belongs_to_the_owner_and_is_independent_of_pinning(self):
+        actor = SimpleNamespace(role='user', id=self.owner, archived_at=None)
+        path = f'/api/v1/chats/{self.chat}/retention-protection'
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+            with patch.dict(app.dependency_overrides, {get_current_user: lambda: actor}):
+                self.assertEqual((await client.get(path)).json(), {'protected': False, 'pinned': False})
+                actor.archived_at = self.old
+                self.assertEqual((await client.put(path, json={'protected': True})).status_code, 401)
+                actor.archived_at = None
+                for bad in [{}, {'protected': 'false'}, {'protected': 0}, {'protected': True, 'pinned': True}]:
+                    self.assertEqual((await client.put(path, json=bad)).status_code, 422)
+                cross_site = await client.put(path, json={'protected': True}, headers={'Sec-Fetch-Site': 'cross-site'})
+                self.assertEqual(cross_site.status_code, 403)
+                for _ in range(2):
+                    response = await client.put(path, json={'protected': True})
+                    self.assertEqual(response.json(), {'protected': True, 'pinned': False})
+                self.assertTrue(
+                    (await service.Chats.get_chat_title_id_list_by_user_id(self.owner))[0].retention_protected
+                )
+                edited = await service.Chats.update_chat_by_id(
+                    self.chat, {'title': 'Edited', 'retention_protected': False}, touch=False
+                )
+                self.assertTrue(edited.retention_protected)
+                actor.id = uid()
+                for role in ('user', 'admin'):
+                    actor.role = role
+                    self.assertEqual((await client.get(path)).status_code, 404)
+                    self.assertEqual((await client.put(path, json={'protected': False})).status_code, 404)
+                actor.id = self.owner
+                actor.role = 'user'
+                for pinned in (True, False, True):
+                    row = await service.Chats.toggle_chat_pinned_by_id(self.chat)
+                    self.assertEqual(row.updated_at, self.old)
+                    self.assertEqual((await client.get(path)).json(), {'protected': True, 'pinned': pinned})
+                self.assertTrue((await service.Chats.get_pinned_chats_by_user_id(self.owner))[0].retention_protected)
+                response = await client.put(path, json={'protected': False})
+                self.assertEqual(response.json(), {'protected': False, 'pinned': True})
+                async with Session() as db:
+                    self.assertEqual((await db.get(Chat, self.chat)).updated_at, self.old)
+                    cutoff = service.now() - 30 * DAY
+                    self.assertIsNone(await db.scalar(select(Chat.id).where(*service.eligible(Policy(), cutoff))))
+                    pins_off = Policy(protect_pinned=False)
+                    self.assertEqual(
+                        await db.scalar(select(Chat.id).where(*service.eligible(pins_off, cutoff))), self.chat
+                    )
+
+    async def test_pin_and_lock_protect_later_attachments_without_double_counting(self):
+        async with Session.begin() as db:
+            await db.execute(update(Chat).where(Chat.id == self.chat).values(pinned=True, retention_protected=True))
+        await self.attach()
+        job = await service.claim('cleanup', self.owner, True)
+        worker = service.Execution(job)
+        self.assertEqual(await worker.plan(), [])
+        self.assertEqual((worker.report.locked, worker.report.pinned, worker.report.protected_chats), (1, 0, 1))
+        async with Session.begin() as db:
+            await db.execute(update(Chat).where(Chat.id == self.chat).values(retention_protected=False))
+        await service.execute(job)
+        async with Session() as db:
+            report = (await db.get(RetentionJob, job.id)).report
+            self.assertEqual((report['locked'], report['pinned'], report['protected_chats']), (0, 1, 1))
+            self.assertEqual((report['deleted_chats'], report['eligible_files']), (0, 0))
+            self.assertEqual(await db.scalar(select(ChatFile.file_id)), self.files[0])
+            self.assertIsNotNone(await db.get(File, self.files[0]))
+
+    async def test_protection_is_visible_in_folder_and_archived_lists(self):
+        folder = uid()
+        async with Session.begin() as db:
+            await db.execute(
+                update(Chat).where(Chat.id == self.chat).values(folder_id=folder, retention_protected=True)
+            )
+        sidebar = await service.Chats.get_chats_by_folder_id_and_user_id(folder, self.owner)
+        self.assertTrue(sidebar[0].retention_protected)
+        shared = await service.Chats.get_all_chats_by_folder_id(folder, unread_for_user_id=self.owner)
+        self.assertTrue(shared[0]['retention_protected'])
+        workspace, count = await service.Chats.get_folder_chat_page(folder, self.owner)
+        self.assertEqual(count, 1)
+        self.assertTrue(workspace[0]['retention_protected'])
+        await service.Chats.toggle_chat_archive_by_id(self.chat)
+        archived = await service.Chats.get_archived_chat_list_by_user_id(self.owner)
+        self.assertTrue(archived[0].retention_protected)
+
+    async def test_lock_preserves_archived_chat_and_files_even_when_pin_protection_is_off(self):
+        await self.attach(3, indexed=True)
+        paths = [Path(provider.UPLOAD_DIR) / key for key in self.files]
+        for path in paths:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b'attachment')
+        # Cover an exclusive upload, one shared with an eligible chat and a due retry.
+        other = uid()
+        async with Session.begin() as db:
+            await db.execute(update(Chat).where(Chat.id == self.chat).values(retention_protected=True, archived=True))
+            db.add(Chat(id=other, user_id=self.owner, pinned=True, created_at=self.old, updated_at=self.old, chat={}))
+            await db.flush()
+            db.add(
+                ChatFile(
+                    id=uid(),
+                    user_id=self.owner,
+                    chat_id=other,
+                    file_id=self.files[1],
+                    created_at=self.old,
+                    updated_at=self.old,
+                )
+            )
+            db.add(
+                RetentionFile(
+                    id=self.files[2],
+                    owner=self.owner,
+                    path=str(paths[2]),
+                    updated=self.old,
+                    indexed=1,
+                    stage='verify',
+                    attempts=1,
+                    retry_at=0,
+                )
+            )
+        await service.save(Policy(dry_run=False, protect_pinned=False), True)
+
+        async def run(mode):
+            async with Session.begin() as db:
+                await db.execute(update(RetentionState).values(last_attempt=None, next_run=service.now()))
+            job = await service.claim(mode, self.owner, True)
+            await service.execute(job)
+            async with Session() as db:
+                record = await db.get(RetentionJob, job.id)
+                self.assertEqual(record.status, 'COMPLETED', record.report)
+                return record.report
+
+        with (
+            patch.object(resources, 'vector_ids', AsyncMock(return_value=['chunk'])) as read,
+            patch.object(resources, 'remove_vectors', AsyncMock(return_value=1)) as remove,
+        ):
+            for mode in ('preview', 'dry_run', 'scheduled'):
+                report = await run(mode)
+                self.assertEqual((report['locked'], report['pinned'], report['protected_chats']), (1, 0, 1))
+                self.assertEqual(report['eligible_chats'], 1)
+                self.assertEqual(report['deleted_chats'], int(mode == 'scheduled'))
+                self.assertEqual(report['shared'], 2)
+                self.assertEqual(report['eligible_files'], 0)
+                self.assertTrue(all(path.read_bytes() == b'attachment' for path in paths))
+            read.assert_not_called()
+            remove.assert_not_called()
+            async with Session.begin() as db:
+                self.assertIsNone(await db.get(Chat, other))
+                self.assertTrue((await db.get(Chat, self.chat)).retention_protected)
+                self.assertEqual(set(await db.scalars(select(ChatFile.file_id))), set(self.files))
+                self.assertEqual(set(await db.scalars(select(File.id))), set(self.files))
+                self.assertIsNone(await db.scalar(select(RetentionFile.id)))
+                await db.execute(update(Chat).where(Chat.id == self.chat).values(retention_protected=False))
+            report = await run('cleanup')
+            self.assertEqual((report['locked'], report['deleted_chats'], report['deleted_files']), (0, 1, 3))
+            self.assertEqual(remove.await_count, 3)
+            self.assertFalse(any(path.exists() for path in paths))
+
+    async def test_protection_saved_after_planning_prevents_deletion(self):
+        from open_webui.routers.retention import ChatProtection, set_chat_protection
+
+        await self.attach()
+        worker = service.Execution(await service.claim('cleanup', self.owner, True))
+        ids = await worker.plan()
+        self.assertIn(self.chat, ids)
+        await set_chat_protection(self.chat, ChatProtection(protected=True), user=SimpleNamespace(id=self.owner))
+        await worker.chats(ids)
+        self.assertEqual(worker.report.protected_chats, 1)
+        self.assertEqual(worker.report.deleted_chats, 0)
+        async with Session() as db:
+            self.assertTrue((await db.get(Chat, self.chat)).retention_protected)
+            self.assertEqual(await db.scalar(select(ChatFile.file_id)), self.files[0])
+            self.assertIsNone(await db.get(RetentionFile, self.files[0]))
 
     async def test_preview_selects_same_files_as_cleanup_at_limit(self):
         await self.attach(service.MAX_FILES + 4)
@@ -1016,8 +1195,8 @@ class Tests(unittest.TestCase):
         (head,) = ScriptDirectory.from_config(cfg).get_heads()
         self.assertEqual(rows('SELECT version_num FROM alembic_version'), [(head,)])
         chats = rows('SELECT id, updated_at FROM chat ORDER BY id')
-        # Official releases and both deployed retention lineages must reach the same head.
-        fork_heads = ('ea4b7f019d32', 'ce255f3d9fbf')
+        # Also upgrade existing fork databases with their saved policy, journal and history intact.
+        fork_heads = ('ea4b7f019d32', 'ce255f3d9fbf', '94904daed80b')
         official_heads = ('3b7e1c9a5f20', '7d2f4b9c1e60', 'a8c3e5f2d917')
         for start in (*fork_heads, *official_heads):
             with self.subTest(start=start):
@@ -1025,6 +1204,7 @@ class Tests(unittest.TestCase):
                 self.assertFalse({'retention_file', 'nonce'} & set(inspect(engine).get_table_names()))
                 command.upgrade(cfg, start)
                 self.assertEqual(rows('SELECT version_num FROM alembic_version'), [(start,)])
+                self.assertNotIn('retention_protected', {col['name'] for col in inspect(engine).get_columns('chat')})
                 if start in fork_heads:
                     policy = Policy(retention_days=45).model_dump()
                     with engine.begin() as conn:
@@ -1061,6 +1241,7 @@ class Tests(unittest.TestCase):
                 command.upgrade(cfg, 'head')
                 self.assertEqual(rows('SELECT version_num FROM alembic_version'), [(head,)])
                 self.assertEqual(rows('SELECT id, updated_at FROM chat ORDER BY id'), chats)
+                self.assertEqual(rows('SELECT id FROM chat WHERE retention_protected IS NOT FALSE'), [])
                 if start in fork_heads:
                     for name, saved in before.items():
                         self.assertEqual(rows(f'SELECT * FROM retention_{name}'), saved)

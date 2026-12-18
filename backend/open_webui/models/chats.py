@@ -40,6 +40,7 @@ from sqlalchemy import (
     and_,
     delete,
     exists,
+    false,
     func,
     or_,
     select,
@@ -206,6 +207,7 @@ class Chat(Base):  # database table mapping for chat entity
     share_id = Column(Text, unique=True, nullable=True)  # public share link token
     archived = Column(Boolean, default=False)  # hidden from main chat list
     pinned = Column(Boolean, default=False, nullable=True)
+    retention_protected = Column(Boolean, nullable=False, server_default=false())
 
     meta = Column(JSON, server_default='{}')
     variables = Column(JSON, nullable=True)
@@ -261,6 +263,7 @@ class ChatModel(BaseModel):
     share_id: str | None = None
     archived: bool = False
     pinned: bool | None = False
+    retention_protected: bool = False
 
     meta: dict = {}
     variables: dict = {}
@@ -347,6 +350,7 @@ class ChatResponse(BaseModel):
     share_id: str | None = None  # id of the chat to be shared
     archived: bool
     pinned: bool | None = False
+    retention_protected: bool = False
     meta: dict = {}
     variables: dict = {}
     folder_id: str | None = None
@@ -379,6 +383,7 @@ class ChatTitleIdResponse(BaseModel):
     active: bool = False
     pending_approval: bool = False
     archived: bool = False
+    retention_protected: bool = False
 
 
 class SharedChatResponse(BaseModel):
@@ -1043,7 +1048,9 @@ class ChatTable:
             async with get_async_db_context(db) as session:
                 row = (
                     await session.execute(
-                        select(Chat.title, Chat.updated_at, Chat.created_at).filter_by(id=id, user_id=user_id)
+                        select(Chat.title, Chat.updated_at, Chat.created_at, Chat.retention_protected).filter_by(
+                            id=id, user_id=user_id
+                        )
                     )
                 ).one_or_none()
                 if row is None:
@@ -1057,6 +1064,7 @@ class ChatTable:
                     updated_at=row.updated_at,
                     created_at=row.created_at,
                     last_read_at=0,
+                    retention_protected=row.retention_protected,
                 )
         except Exception:
             return None
@@ -1613,7 +1621,7 @@ class ChatTable:
         db: AsyncSession | None = None,
     ) -> list[ChatTitleIdResponse]:
         async with get_async_db_context(db) as session:
-            stmt = select(Chat.id, Chat.title, Chat.updated_at, Chat.created_at).filter_by(
+            stmt = select(Chat.id, Chat.title, Chat.updated_at, Chat.created_at, Chat.retention_protected).filter_by(
                 user_id=user_id, archived=True
             )
             stmt = stmt.where(Chat.meta['internal'].as_boolean().is_not(True))
@@ -1653,6 +1661,7 @@ class ChatTable:
                         'title': chat[1],
                         'updated_at': chat[2],
                         'created_at': chat[3],
+                        'retention_protected': chat.retention_protected,
                         'archived': True,
                     }
                 )
@@ -1693,7 +1702,13 @@ class ChatTable:
     ) -> list[ChatTitleIdResponse]:
         async with get_async_db_context(db) as session:
             stmt = select(
-                Chat.id, Chat.title, Chat.updated_at, Chat.created_at, Chat.last_read_at, Chat.archived
+                Chat.id,
+                Chat.title,
+                Chat.updated_at,
+                Chat.created_at,
+                Chat.last_read_at,
+                Chat.archived,
+                Chat.retention_protected,
             ).filter_by(user_id=user_id)
             stmt = stmt.where(Chat.meta['internal'].as_boolean().is_not(True))
             if not include_archived:
@@ -1733,6 +1748,7 @@ class ChatTable:
                         'title': chat[1],
                         'updated_at': chat[2],
                         'created_at': chat[3],
+                        'retention_protected': chat.retention_protected,
                         'last_read_at': chat[4],
                         'archived': bool(chat[5]),
                     }
@@ -1754,7 +1770,13 @@ class ChatTable:
     ) -> list[ChatTitleIdResponse]:
         async with get_async_db_context(db) as session:
             stmt = select(
-                Chat.id, Chat.title, Chat.updated_at, Chat.created_at, Chat.last_read_at, Chat.archived
+                Chat.id,
+                Chat.title,
+                Chat.updated_at,
+                Chat.created_at,
+                Chat.last_read_at,
+                Chat.archived,
+                Chat.retention_protected,
             ).filter_by(user_id=user_id)
             stmt = stmt.where(Chat.meta['internal'].as_boolean().is_not(True))
 
@@ -1786,6 +1808,7 @@ class ChatTable:
                         'title': chat[1],
                         'updated_at': chat[2],
                         'created_at': chat[3],
+                        'retention_protected': chat.retention_protected,
                         'last_read_at': chat[4],
                         'archived': bool(chat[5]),
                     }
@@ -2265,9 +2288,9 @@ class ChatTable:
         self, user_id: str, db: AsyncSession | None = None
     ) -> list[ChatTitleIdResponse]:
         async with get_async_db_context(db) as session:
-            stmt = select(Chat.id, Chat.title, Chat.updated_at, Chat.created_at, Chat.last_read_at).filter_by(
-                user_id=user_id, pinned=True, archived=False
-            )
+            stmt = select(
+                Chat.id, Chat.title, Chat.updated_at, Chat.created_at, Chat.last_read_at, Chat.retention_protected
+            ).filter_by(user_id=user_id, pinned=True, archived=False)
             stmt = stmt.where(Chat.meta['internal'].as_boolean().is_not(True))
             result = await session.execute(stmt.order_by(Chat.updated_at.desc()))
             all_chats = result.all()
@@ -2278,6 +2301,7 @@ class ChatTable:
                         'title': chat[1],
                         'updated_at': chat[2],
                         'created_at': chat[3],
+                        'retention_protected': chat.retention_protected,
                         'last_read_at': chat[4],
                     }
                 )
@@ -2351,7 +2375,13 @@ class ChatTable:
 
         async with get_async_db_context(db) as session:
             stmt = select(
-                Chat.id, Chat.title, Chat.updated_at, Chat.created_at, Chat.last_read_at, Chat.archived
+                Chat.id,
+                Chat.title,
+                Chat.updated_at,
+                Chat.created_at,
+                Chat.last_read_at,
+                Chat.archived,
+                Chat.retention_protected,
             ).filter(Chat.user_id == user_id)
             stmt = stmt.where(Chat.meta['internal'].as_boolean().is_not(True))
 
@@ -2483,7 +2513,9 @@ class ChatTable:
     ) -> list[ChatTitleIdResponse]:
         async with get_async_db_context(db) as session:
             stmt = (
-                select(Chat.id, Chat.title, Chat.updated_at, Chat.created_at, Chat.last_read_at)
+                select(
+                    Chat.id, Chat.title, Chat.updated_at, Chat.created_at, Chat.last_read_at, Chat.retention_protected
+                )
                 .filter_by(folder_id=folder_id, user_id=user_id)
                 .filter_by(archived=False)
                 .where(Chat.meta['internal'].as_boolean().is_not(True))
@@ -2504,6 +2536,7 @@ class ChatTable:
                         'title': chat[1],
                         'updated_at': chat[2],
                         'created_at': chat[3],
+                        'retention_protected': chat.retention_protected,
                         'last_read_at': chat[4],
                     }
                 )
@@ -2523,7 +2556,15 @@ class ChatTable:
         """Get chats in a folder across ALL users. Returns dicts with user_id."""
         async with get_async_db_context(db) as session:
             stmt = (
-                select(Chat.id, Chat.title, Chat.user_id, Chat.updated_at, Chat.created_at, Chat.last_read_at)
+                select(
+                    Chat.id,
+                    Chat.title,
+                    Chat.user_id,
+                    Chat.updated_at,
+                    Chat.created_at,
+                    Chat.last_read_at,
+                    Chat.retention_protected,
+                )
                 .filter_by(folder_id=folder_id)
                 .filter_by(archived=False)
                 .where(Chat.meta['internal'].as_boolean().is_not(True))
@@ -2545,6 +2586,7 @@ class ChatTable:
                     'updated_at': chat[3],
                     'created_at': chat[4],
                     'last_read_at': chat[5],
+                    'retention_protected': chat.retention_protected,
                 }
                 for chat in all_chats
             ]
@@ -2730,6 +2772,7 @@ class ChatTable:
                             Chat.updated_at,
                             Chat.created_at,
                             Chat.last_read_at,
+                            Chat.retention_protected,
                             Chat.meta,
                         )
                         .where(*conditions)
@@ -2928,7 +2971,13 @@ class ChatTable:
     ) -> list[ChatTitleIdResponse]:
         async with get_async_db_context(db) as session:
             stmt = select(
-                Chat.id, Chat.title, Chat.updated_at, Chat.created_at, Chat.last_read_at, Chat.archived
+                Chat.id,
+                Chat.title,
+                Chat.updated_at,
+                Chat.created_at,
+                Chat.last_read_at,
+                Chat.archived,
+                Chat.retention_protected,
             ).filter_by(user_id=user_id)
             stmt = stmt.where(Chat.meta['internal'].as_boolean().is_not(True))
             stmt = stmt.filter(resource_tag_filter('chat', Chat.id, [get_tag_id(tag_name)]))
@@ -2948,6 +2997,7 @@ class ChatTable:
                         'title': chat[1],
                         'updated_at': chat[2],
                         'created_at': chat[3],
+                        'retention_protected': chat.retention_protected,
                         'last_read_at': chat[4],
                         'archived': bool(chat[5]),
                     }

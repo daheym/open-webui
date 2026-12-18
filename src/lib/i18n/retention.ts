@@ -4,6 +4,15 @@ import type { i18n } from 'i18next';
 // Administrators can override individual retention.* translations as usual.
 const english = {
 	catch_up: 'Run once after a missed schedule',
+	chat_lock: 'Protect',
+	chat_unlock: 'Unprotect',
+	chat_lock_hint:
+		'Keep this chat and its files during retention cleanup. You can still delete them manually.',
+	chat_unlock_hint: 'Apply the usual retention rules to this chat and its files again.',
+	chat_locked: 'This chat and its files are protected from retention cleanup.',
+	chat_unlocked: 'Protection removed. The usual retention rules apply.',
+	chat_lock_error: 'Could not change protection. Reopen the chat menu to check its status.',
+	chat_lock_unavailable: 'Chat protection unavailable',
 	cleanup_files: 'Clean up exclusive attachments',
 	confirm: 'Confirm permanent deletion',
 	days: 'Retention period in days',
@@ -29,9 +38,12 @@ const english = {
 	knowledge: 'Knowledge files protected',
 	last_attempt: 'Last attempt',
 	last_success: 'Last successful run',
+	locked: 'Chats protected by a lock',
 	next_run: 'Next scheduled run',
 	outstanding: 'Pending files / retries exhausted',
-	pinned: 'Pinned chats protected',
+	pin_hint:
+		'A chat’s lock always protects it and its files from cleanup, even when this option is off.',
+	pinned: 'Chats protected by pinning',
 	preview: 'Preview cleanup',
 	protect_knowledge: 'Also protect files with historical knowledge metadata',
 	protect_pinned: 'Protect pinned chats',
@@ -56,6 +68,17 @@ type Label = keyof typeof english;
 
 const german: Record<Label, string> = {
 	catch_up: 'Verpassten Lauf einmal nachholen',
+	chat_lock: 'Schützen',
+	chat_unlock: 'Schutz aufheben',
+	chat_lock_hint:
+		'Diesen Chat und seine Dateien bei der Bereinigung behalten. Du kannst sie weiterhin manuell löschen.',
+	chat_unlock_hint:
+		'Für diesen Chat und seine Dateien wieder die üblichen Aufbewahrungsregeln anwenden.',
+	chat_locked: 'Dieser Chat und seine Dateien sind vor der Bereinigung geschützt.',
+	chat_unlocked: 'Schutz aufgehoben. Die üblichen Aufbewahrungsregeln gelten wieder.',
+	chat_lock_error:
+		'Schutz konnte nicht geändert werden. Öffne das Chatmenü erneut, um den Status zu prüfen.',
+	chat_lock_unavailable: 'Chatschutz nicht verfügbar',
 	cleanup_files: 'Exklusive Anhänge löschen',
 	confirm: 'Endgültiges Löschen bestätigen',
 	days: 'Aufbewahrungsfrist in Tagen',
@@ -81,9 +104,12 @@ const german: Record<Label, string> = {
 	knowledge: 'Geschützte Wissensdateien',
 	last_attempt: 'Letzter Versuch',
 	last_success: 'Letzter erfolgreicher Lauf',
+	locked: 'Durch ein Schloss geschützte Chats',
 	next_run: 'Nächster geplanter Lauf',
 	outstanding: 'Ausstehende Dateien / Versuche erschöpft',
-	pinned: 'Geschützte angeheftete Chats',
+	pin_hint:
+		'Das Schloss schützt den Chat und seine Dateien auch dann vor der Bereinigung, wenn diese Option deaktiviert ist.',
+	pinned: 'Durch Anheften geschützte Chats',
 	preview: 'Vorschau',
 	protect_knowledge: 'Auch Dateien mit früherem Wissensbezug schützen',
 	protect_pinned: 'Angeheftete Chats schützen',

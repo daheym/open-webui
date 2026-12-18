@@ -11,11 +11,8 @@
 	import DropdownSub from '$lib/components/common/DropdownSub.svelte';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
 	import Tags from '$lib/components/chat/Tags.svelte';
-	import {
-		getChatById,
-		getChatPinnedStatusById,
-		toggleChatPinnedStatusById
-	} from '$lib/apis/chats';
+	import { getChatById, toggleChatPinnedStatusById } from '$lib/apis/chats';
+	import ChatProtection from '$lib/components/chat/ChatProtection.svelte';
 	import { chats, config, folders, settings, theme, user, visibleControls } from '$lib/stores';
 	import type { FolderDetails } from '$lib/stores/folderStates';
 	import { movePin } from '$lib/stores/pins';
@@ -29,13 +26,11 @@
 	import FolderIcon from '$lib/components/icons/Folder.svelte';
 	import Messages from '$lib/components/chat/Messages.svelte';
 	import MoveIcon from './icons/Move.svelte';
-	import PinIcon from './icons/Pin.svelte';
-	import PinSlashIcon from './icons/PinSlash.svelte';
 	import ShareIcon from './icons/Share.svelte';
 	import TrashIcon from './icons/Trash.svelte';
 	import ChatCheckIcon from '$lib/components/icons/ChatCheck.svelte';
 
-	const i18n = getContext('i18n');
+	const i18n: typeof import('$lib/i18n').default = getContext('i18n');
 	setContext('exporting', true);
 
 	export let shareHandler: Function;
@@ -56,7 +51,6 @@
 
 	let show = false;
 	let dropdown: Dropdown;
-	let pinned = false;
 
 	let chat = null;
 	let showFullMessages = false;
@@ -70,10 +64,6 @@
 		const chat = await toggleChatPinnedStatusById(getAccessToken(), chatId);
 		if (chat.pinned) await movePin(getAccessToken(), chatId);
 		await onPinChange(chat);
-	};
-
-	const checkPinned = async () => {
-		pinned = await getChatPinnedStatusById(getAccessToken(), chatId);
 	};
 
 	const getChatAsText = async (chat) => {
@@ -136,10 +126,6 @@
 	$: ownFolders = ($folders as FolderDetails[])
 		.filter((folder) => folder.user_id === $user?.id)
 		.sort((a, b) => b.updated_at - a.updated_at);
-
-	$: if (show && !readonly) {
-		checkPinned();
-	}
 </script>
 
 {#if chat && showFullMessages}
@@ -275,22 +261,9 @@
 
 				<hr class="border-base-50/30 dark:border-base-800/30 mx-1 my-0.5" />
 
-				<button
-					role="menuitem"
-					draggable="false"
-					class="flex h-[1.6875rem] gap-2 items-center rounded-xl px-2 text-[0.8125rem] cursor-pointer hover:bg-base-100 dark:hover:bg-base-900 w-full"
-					on:click={() => {
-						pinHandler();
-					}}
-				>
-					{#if pinned}
-						<PinSlashIcon className="size-3.5" strokeWidth="1.5" />
-						<div class="flex items-center">{$i18n.t('Unpin')}</div>
-					{:else}
-						<PinIcon className="size-3.5" strokeWidth="1.5" />
-						<div class="flex items-center">{$i18n.t('Pin')}</div>
-					{/if}
-				</button>
+				{#if chatId}
+					<ChatProtection {chatId} onPin={pinHandler} />
+				{/if}
 
 				{#if $user?.role === 'admin' || ($user?.permissions?.chat?.import ?? true)}
 					<button

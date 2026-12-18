@@ -29,6 +29,7 @@
 	import DropdownSub from '$lib/components/common/DropdownSub.svelte';
 	import ChevronRight from '$lib/components/icons/ChevronRight.svelte';
 	import TagPicker from '$lib/components/chat/TagPicker.svelte';
+	import ChatProtection from '$lib/components/chat/ChatProtection.svelte';
 	import Tag from '$lib/components/icons/Tag.svelte';
 	import Clipboard from '$lib/components/icons/Clipboard.svelte';
 	import AdjustmentsHorizontal from '$lib/components/icons/AdjustmentsHorizontal.svelte';
@@ -320,6 +321,8 @@
 
 			{#if !readOnly && !isTemporary && chat?.id}
 				<hr class="border-base-50/30 dark:border-base-800/30 mx-1 my-0.5" />
+
+				<ChatProtection chatId={chat.id} />
 
 				{#if chat?.folder_id || ownFolders.length > 0}
 					<DropdownSub contentClass="select-none z-50" maxWidth={200}>

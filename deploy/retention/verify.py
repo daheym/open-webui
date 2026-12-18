@@ -38,19 +38,20 @@ def snapshot():
     return rows, objects
 
 
-def check(job, mode):
+def check(job, mode, *, locked=False):
     assert job['mode'] == mode and job['policy']['dry_run'] and job['status'] == 'COMPLETED', job
     report = job['report']
     expected = dict(
         scanned=5,
         expired=3,
+        locked=int(locked),
         pinned=1,
-        eligible_chats=2,
-        protected_chats=1,
-        eligible_files=1,
-        estimated_bytes=9,
-        shared=1,
-        knowledge=1,
+        eligible_chats=1 if locked else 2,
+        protected_chats=2 if locked else 1,
+        eligible_files=0 if locked else 1,
+        estimated_bytes=0 if locked else 9,
+        shared=0 if locked else 1,
+        knowledge=0 if locked else 1,
         deleted_chats=0,
         deleted_files=0,
         deleted_vectors=0,
@@ -107,6 +108,13 @@ with httpx.Client(base_url='http://127.0.0.1:8080', trust_env=False, timeout=15)
         check(job, mode)
         assert before == snapshot()
 
+    # Protect the existing chat with all three uploads, without pinning it or refreshing its age.
+    protection = '/api/v1/chats/expired/retention-protection'
+    assert client.get(protection).raise_for_status().json() == {'protected': False, 'pinned': False}
+    locked = client.put(protection, json={'protected': True}).raise_for_status().json()
+    assert locked == {'protected': True, 'pinned': False}
+    protected_snapshot = snapshot()
+
     # Exercise the real scheduler on the next UTC minute, then restore the original settings.
     due = dt.datetime.fromtimestamp(time.time() + 65, dt.UTC)
     policy = dict(original, timezone='UTC', schedule=f'{due.minute} {due.hour} * * *')
@@ -117,11 +125,13 @@ with httpx.Client(base_url='http://127.0.0.1:8080', trust_env=False, timeout=15)
             if status['latest']['mode'] == 'scheduled' and not status['active']:
                 break
             time.sleep(1)
-        check(status['latest'], 'scheduled')
+        check(status['latest'], 'scheduled', locked=True)
         assert [job['mode'] for job in get('/history')[:3]] == ['scheduled', 'dry_run', 'preview']
         assert status['outstanding'] == 0 and not status['errors']
-        assert before == snapshot()
+        assert protected_snapshot == snapshot()
     finally:
         client.put(api + '/config', json=original).raise_for_status()
+        client.put(protection, json={'protected': False}).raise_for_status()
+    assert before == snapshot()
     assert get('/config') == original
-    print('Migration, access controls, dry-run lock, scheduler, history and content preservation passed.')
+    print('Migration, access controls, dry-run lock, scheduled chat protection and content preservation passed.')

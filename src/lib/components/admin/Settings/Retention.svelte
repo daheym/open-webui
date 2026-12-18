@@ -24,6 +24,7 @@
 		'scanned',
 		'expired',
 		'eligible_chats',
+		'locked',
 		'pinned',
 		'knowledge',
 		'shared',
@@ -147,7 +148,11 @@
 		{/if}
 		<form class="flex flex-col gap-2" on:submit|preventDefault={() => submit('save')}>
 			{#each toggles as key}
-				<AdminSettingRow let:labelId label={retentionLabel($i18n, key)}>
+				<AdminSettingRow
+					let:labelId
+					label={retentionLabel($i18n, key)}
+					description={key === 'protect_pinned' ? retentionLabel($i18n, 'pin_hint') : ''}
+				>
 					<Switch
 						ariaLabelledbyId={labelId}
 						bind:state={policy[key]}

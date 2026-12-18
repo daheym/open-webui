@@ -801,6 +801,7 @@ async def get_shared_folder_chats(
         )
         chat['pending_approval'] = in_progress_chats.get(chat['id'], False)
         if chat['user_id'] != user.id:
+            chat.pop('retention_protected', None)
             chat['last_read_at'] = chat['updated_at']
         chat['active'] = chat['id'] in in_progress_chats and await has_active_runs(request.app.state.redis, chat['id'])
 
