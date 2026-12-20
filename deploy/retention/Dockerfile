@@ -73,8 +73,9 @@ RUN --mount=from=audio-source,target=/sources --network=none \
     dpkg -i /sources/lame.deb && tar -xJf /sources/ffmpeg.tar.xz --strip-components=1 && \
     ./configure --disable-autodetect --disable-network --disable-everything \
         --disable-doc --disable-debug --disable-x86asm --disable-ffplay \
+        --extra-cflags='-fstack-protector-strong -D_FORTIFY_SOURCE=2' --extra-ldflags='-Wl,-z,relro,-z,now' \
         --enable-protocol=file,pipe,cache --enable-libmp3lame --enable-zlib \
-        --enable-demuxer=aac,ac3,aiff,amr,ape,asf,au,avi,caf,dts,eac3,flac,flv,matroska,mov,mp3,mpegps,mpegts,ogg,s16le,wav,wv \
+        --enable-demuxer=aac,ac3,aiff,amr,ape,asf,au,avi,caf,dts,eac3,flac,flv,matroska,mov,mp3,mpegps,mpegts,ogg,pcm_s16le,wav,wv \
         --enable-parser=aac,aac_latm,ac3,dca,flac,mpegaudio,opus,vorbis \
         --enable-decoder='aac,aac_latm,ac3,alac,amrnb,amrwb,ape,dca,eac3,flac,mp1*,mp2*,mp3*,opus,pcm_*,speex,vorbis,wavpack,wma*' \
         --enable-encoder=libmp3lame,pcm_s16le --enable-muxer=mp3,wav \

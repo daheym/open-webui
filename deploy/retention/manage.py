@@ -129,17 +129,18 @@ def tests(ref, revision, image):
     test_image = build(ref, revision, 'tests')
     for script in ('test_retention.py', 'retention_browser.py'):
         run(*ISOLATED, '--shm-size=512m', test_image, 'python', 'tests/' + script, timeout=600)
-    run(
-        *ISOLATED,
-        '-i',
-        '-e',
-        'RETENTION_TEST=synthetic',
-        image,
-        'python',
-        '-',
-        input=(HERE / 'vectors.py').read_bytes(),
-        timeout=240,
-    )
+    for script in ('media.py', 'vectors.py'):
+        run(
+            *ISOLATED,
+            '-i',
+            '-e',
+            'RETENTION_TEST=synthetic',
+            image,
+            'python',
+            '-',
+            input=(HERE / script).read_bytes(),
+            timeout=240,
+        )
     for which in ('LEGACY', 'PREVIOUS', 'UPSTREAM'):
         Stack(image, disposable=True).rehearse(which)
     print(f'All three upgrade and rollback rehearsals passed for {image}')
