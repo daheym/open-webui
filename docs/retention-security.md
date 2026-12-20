@@ -1,6 +1,20 @@
-# Security review for the v0.14.2 retention build
+# Security review for the retention fork
 
-**18 December 2026 · Local evaluation only. Production remains blocked.**
+**20 December 2026 · Local evaluation only. Production remains blocked.**
+
+## v0.14.3 integration
+
+The [v0.14.3 release](https://github.com/open-webui/open-webui/releases/tag/v0.14.3)
+includes application security fixes. The image audit still blocks production.
+A scan of the ARM64 v0.14.3 fork (`563c586c010c`) and the previous v0.14.2
+fork (`ac10f0611f06`) with the same Trivy database found identical critical
+and high matches by package, installed version, advisory and severity.
+Both images had four critical and 137 high Debian matches, plus two critical
+and two high Python matches. The npm audit found zero critical matches,
+one high match in the production graph and three high matches in total.
+
+## Scope
+
 These results describe the Linux ARM64 CPU image and the checked-in
 dependency graph on the review date. A package match requires an exposure
 assessment. The audit command fails on any critical match, including one
@@ -21,6 +35,8 @@ networking disabled and without access to the Docker socket. It requires
 both an OS and a Python result and checks the scanned source and revision.
 The scan does not cover the host kernel, third-party tools installed at
 runtime, external services or every library bundled inside binary wheels.
+
+## v0.14.2 comparison on 18 December 2026
 
 | Scan                            | Official v0.14.2 | Fork candidate |
 | ------------------------------- | ---------------: | -------------: |

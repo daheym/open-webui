@@ -158,7 +158,7 @@ content cannot change it.
 ## Admin API
 
 All routes use the prefix `/api/v1/admin/data-retention` and the normal administrator
-session or bearer authentication. On v0.14.2 the browser sends same-origin
+session or bearer authentication. Since v0.14.2 the browser sends same-origin
 HTTP-only cookies. Only a native session supplies a bearer token to the UI.
 Write requests use JSON. Cross-site browser
 writes are rejected. Job endpoints return 202 and an ID. Poll status or the job endpoint.
@@ -218,6 +218,7 @@ The v0.14.2 merge `94904daed80b` joins the previous fork to the upstream
 nonce revision `a8c3e5f2d917`. Neither merge rewrites retention data.
 Revision `fc3965e6eba7` adds the boolean `chat.retention_protected` with
 a default of false. Existing pins, dates and policy settings are preserved.
+v0.14.3 and grouped automation chats leave that revision unchanged.
 Downgrading past this revision discards the individual locks.
 Check for exactly one head. An older Alembic tree may reject an unknown
 revision on startup. For rollback, restore a coordinated pre-upgrade

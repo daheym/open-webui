@@ -1,6 +1,6 @@
 # Maintaining the retention fork
 
-**18 December 2026 · Development and local evaluation are supported. Production promotion is on hold.**
+**20 December 2026 · Development and local evaluation are supported. Production promotion is on hold.**
 
 Use [the Docker guide](retention-arm64.md) to start the isolated build. The
 [retention policy](data-retention.md) describes the scope of deletion and the
@@ -11,15 +11,16 @@ by default and supports an opt-in connection to a local model server.
 
 ## Release baseline
 
-The fork integrates [Open WebUI v0.14.2](https://github.com/open-webui/open-webui/releases/tag/v0.14.2)
-at `e18db2e4badac10eb50c219483694b6cccf1faea`. [release.env](../deploy/retention/release.env)
-pins the image digests, commit IDs and database heads for v0.14.0, v0.14.1
-and v0.14.2. The Docker helper
+The fork integrates [Open WebUI v0.14.3](https://github.com/open-webui/open-webui/releases/tag/v0.14.3)
+at `dd63cdd5ee1124ca10ac73bdea8fae7744dc5be5`. [release.env](../deploy/retention/release.env)
+pins the image digests, commit IDs and database heads for v0.14.0, v0.14.2
+and v0.14.3. The two latest releases share the official database head
+`a8c3e5f2d917`. The fork stays at `fc3965e6eba7`. The Docker helper
 checks the selected platform and image revision. The application version stays
 aligned with upstream. Record the full fork revision, image ID, base digest,
 lockfile checksums and test reports together before any deployment.
 
-**Plan for a new browser sign-in.** v0.14.2 uses HTTP-only cookies and short-lived
+**Plan for a new browser sign-in.** Since v0.14.2 the browser uses HTTP-only cookies and short-lived
 access tokens. For a production deployment set the canonical WebUI URL to the browser's actual origin,
 including scheme and port. Check any saved URL in Admin Settings before changing
 hosts. A persisted value can override the environment. Preserve the signing
@@ -33,7 +34,7 @@ When upgrading from v0.14.0, also review v0.14.1's changes to folder members'
 access to previously saved memories, new notes and automation runs. Review folder
 membership and sensitive content **before either an official or a fork upgrade**.
 Test a writer, a read-only member and a nonmember. Check model identifiers,
-archived accounts and configured integrations. Both newer releases contain
+archived accounts and configured integrations. The newer releases contain
 security fixes. Plan the official service's security updates independently.
 Use a coordinated offline backup. See the [SQLite backup fix](https://github.com/open-webui/open-webui/pull/36498).
 
@@ -47,8 +48,9 @@ and 197 warnings. v0.14.1 produced 5,577 errors and 199 warnings.
 | Node 22 check    | Errors | Warnings | Files with diagnostics | Frontend tests |
 | ---------------- | -----: | -------: | ---------------------: | -------------: |
 | Official v0.14.2 |  5,563 |      210 |                    328 |              4 |
-| Before the meter |  5,514 |      210 |                    328 |             11 |
-| Current fork     |  5,475 |      210 |                    327 |             28 |
+| Fork v0.14.2     |  5,475 |      210 |                    327 |             28 |
+| Official v0.14.3 |  5,565 |      210 |                    328 |              4 |
+| Fork v0.14.3     |  5,467 |      210 |                    327 |             31 |
 
 `make fork-lint` runs both checkouts with their own locks. It compares
 severity, source file, column, diagnostic text, source excerpt and occurrence
@@ -63,6 +65,7 @@ does not make the entire project type-correct.
 - Preserve the [retention migration](../backend/open_webui/migrations/versions/ea4b7f019d32_data_retention.py) and [v0.14.1 merge](../backend/open_webui/migrations/versions/ce255f3d9fbf_merge_retention.py). The [v0.14.2 merge](../backend/open_webui/migrations/versions/94904daed80b_merge_nonce_and_retention.py) joins the upstream nonce revision `a8c3e5f2d917` and previous fork `ce255f3d9fbf` into one head, `94904daed80b`. Both merges preserve deployed revision IDs.
 - Keep the [chat protection migration](../backend/open_webui/migrations/versions/fc3965e6eba7_chat_retention_protection.py) after the v0.14.2 merge. Preserve `retention_protected` in the chat and sidebar queries, including folders. Check the [owner controls](data-retention.md#keep-a-chat-and-its-files) after any changes to chat actions. Only the owner may set a lock. An explicit lock must survive unpinning and disabling pin protection.
 - Recheck [the context window](context-window.md) when merging changes to the composer, usage counters or summary checkpoints. Test the first request after a manual summary. Verify that manual-only mode suppresses automatic compaction on both chat turns and tool calls and that a failed summary leaves history intact.
+- Check [grouped automation chats](retention-arm64.md#group-scheduled-chats) in both sidebar modes. Keep the date and time of each run as its accessible name and its relative update time as the description.
 - Preserve the [sidebar folder check](../src/lib/components/layout/Sidebar.svelte) while the folders API can return null on interrupted navigation. The browser test cancels the request and opens the saved chat again.
 - Keep the dry-run lock, admin/API checks, ordered attachment retries, active-chat protection, reference rechecks, provider timeouts and database concurrency tests. Avoid holding SQLite's writer lock over remote calls. Preserve the journal and the ordinary chat deletion behavior when integrating upstream changes.
 - Maintain [English and German retention strings](../src/lib/i18n/retention.ts) with locale fallback and checks for upstream overrides. Keep generated catalogs clean.
@@ -70,7 +73,7 @@ does not make the entire project type-correct.
 
 ## Backports and watch list
 
-The release incorporates the six earlier backports listed below. Keep their
+The release incorporates the earlier backports listed below. Keep their
 regression tests. The merge took the official share dialog and updated the
 retention client to use the same session helper. The fork retains its tested
 transformers 5.10.4 pin in both Python manifests and the CPU dependency locks.
@@ -84,20 +87,18 @@ Revisit those pins on each release.
 | [#36545](https://github.com/open-webui/open-webui/pull/36545)                                                                 | Saving one sender's snapshot dropped a concurrent canvas edit. Merge real document updates and check both edits survive.                                      |
 | [#36594](https://github.com/open-webui/open-webui/pull/36594)                                                                 | A writer could choose sharing on a subfolder owned by someone else. Verify ordinary creation succeeds and the sharing override is denied.                     |
 
-Three changes still need comparison with the next official release.
+v0.14.3 incorporates [HTTP polling](https://github.com/open-webui/open-webui/pull/36702)
+and [tab lock release](https://github.com/open-webui/open-webui/pull/36704).
+Use upstream's session renewal and [return to the open chat](https://github.com/open-webui/open-webui/pull/36706)
+after sign-in. The fork limits the cookie fallback to HTTP GET polling with
+the browser header when both Origin and Sec-Fetch-Site are absent. Keep
+the origin rejection tests. Check a partial reply before the final chunk and
+a second tab's renewal after closing the first tab.
 
-- [#36624](https://github.com/open-webui/open-webui/issues/36624) is partially addressed in v0.14.2. Multi-backtick code and quoted and genuine markers arriving in a single delta still triggered incorrect saved replies in the original release. Keep the fork's incremental matcher for default reasoning tags. Verify code spans, quoted fences, every split point and the saved answer after reload.
-- [#36702](https://github.com/open-webui/open-webui/pull/36702) restores streaming on plain HTTP with WebSockets disabled. The fork further limits the fallback to HTTP GET polling with the browser header and no Origin or Fetch Metadata site header. Keep the cross-origin rejection tests. Chromium must render a partial reply while the final chunk is held back.
-- [#36704](https://github.com/open-webui/open-webui/pull/36704) releases the plain HTTP tab lock on page exit. Closing a tab during renewal otherwise stalled the next page for 15 seconds. Check that the other tab can renew and remain signed in.
-
-The two PRs are separate cherry-picks beyond the release tag. Remove redundant
-code once the official implementation passes the same tests. Keep origin
-validation and HTTP-only session cookies enabled.
-
-Monitor [#36706](https://github.com/open-webui/open-webui/pull/36706) for lost
-navigation after session expiry. In the simulated expiry test the next login
-opened Home and the original chat URL still returned the complete answer.
-Wait for the upstream navigation fix unless content or access is affected.
+Keep the incremental matcher for [literal reasoning tags](https://github.com/open-webui/open-webui/issues/36624).
+The upstream fix in v0.14.2 left cases involving multi-backtick code and
+quoted markers mixed with genuine markers in a single delta. Test code spans,
+quoted fences, every split point and the saved answer after reload.
 
 Keep inactive integrations out of the default profile. If using Entra SCIM,
 qualify [group membership preservation](https://github.com/open-webui/open-webui/pull/36560)
@@ -142,7 +143,7 @@ git status --short --branch
 make fork-sync-check
 ```
 
-To select a specific tag, run `make fork-sync-check VERSION=v0.14.2`.
+To select a specific tag, run `make fork-sync-check VERSION=v0.14.3`.
 The preview fetches the tag from the official repository. It lists overlapping
 paths and migrations, simulates a merge of committed HEAD and checks the
 prospective Alembic graph. It leaves local source files and the branch
@@ -182,13 +183,13 @@ in-memory Qdrant, protection rules, retries, expired workers and a preview
 with 501 chats and 101 attachments during concurrent writes. Chromium tests
 the admin policy, worker coordination, HTTP-only cookies, session renewal
 after restart, sign-out, model selection, streaming with and without
-WebSockets, interrupted tab renewal, saved chat reload, keyboard interaction
-and the mobile protection controls in German. An offline MiniLM and embedded
-Chroma test verifies that deleting a per-file vector leaves an identical ID
-in a knowledge collection intact.
+WebSockets, interrupted tab renewal, saved chat reload, keyboard interaction,
+grouped run labels and the mobile protection controls in German. An offline
+MiniLM and embedded Chroma test verifies that deleting a per-file vector
+leaves an identical ID in a knowledge collection intact.
 
-Three temporary Compose projects exercise upgrades from v0.14.0, v0.14.1
-and v0.14.2. They check sign-in, member and nonmember access, pins, streamed chat
+Three temporary Compose projects exercise upgrades from v0.14.0, v0.14.2
+and v0.14.3. They check sign-in, member and nonmember access, pins, streamed chat
 with a model fixture, shares, file retrieval, a restart, manual and scheduled
 simulations, and ordinary deletion. Each preview should identify two chats
 and one nine-byte file. After the owner locks the chat containing the
