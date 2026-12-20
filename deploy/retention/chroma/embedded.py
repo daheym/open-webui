@@ -77,3 +77,17 @@ section(
 
 """,
 )
+
+# CVE-2026-45833. Never let a record update replace a collection's model
+# settings. WebUI looks up collections by scoped name and only writes records.
+section(
+    api,
+    '    #[pyo3(signature = (collection_id, tenant = DEFAULT_TENANT.to_string()',
+    '    fn delete_collection(',
+)
+replace(api, 'CollectionMetadataUpdate, ')
+replace(api, ', GetCollectionByIdRequest')
+replace(api, 'InternalUpdateCollectionConfiguration, ')
+replace(api, ' UpdateCollectionConfiguration, UpdateCollectionRequest,')
+replace(api, ', WrappedSerdeJsonError')
+replace(bindings / 'Cargo.toml', 'serde_json = { workspace = true }')

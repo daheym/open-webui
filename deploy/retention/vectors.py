@@ -27,7 +27,12 @@ with tempfile.TemporaryDirectory() as test:
         OMP_NUM_THREADS='1',
         ANONYMIZED_TELEMETRY='false',
     )
-    from open_webui.config import CHROMA_DATA_PATH, EMBEDDING_MODEL, EMBEDDING_MODEL_TRUST_REMOTE_CODE
+    from open_webui.config import (
+        CHROMA_DATA_PATH,
+        EMBEDDING_MODEL,
+        EMBEDDING_MODEL_TRUST_REMOTE_CODE,
+        RERANKING_MODEL_TRUST_REMOTE_CODE,
+    )
     from open_webui.main import app
     from open_webui.retrieval.vector.dbs import chroma_native
     from open_webui.retrieval.vector.factory import get_vector_db_client
@@ -35,7 +40,7 @@ with tempfile.TemporaryDirectory() as test:
     from open_webui.utils import retention_resources as resources
     from sentence_transformers import SentenceTransformer
 
-    assert not EMBEDDING_MODEL_TRUST_REMOTE_CODE
+    assert not EMBEDDING_MODEL_TRUST_REMOTE_CODE and not RERANKING_MODEL_TRUST_REMOTE_CODE
     assert Path(CHROMA_DATA_PATH).resolve().is_relative_to(Path(test))
     assert not any('/api/v2/tenants' in getattr(route, 'path', '') for route in app.routes)
     client = get_vector_db_client()
@@ -43,6 +48,8 @@ with tempfile.TemporaryDirectory() as test:
     assert (Path(CHROMA_DATA_PATH) / 'chroma.sqlite3').is_file()
     assert importlib.util.find_spec('chromadb') is None
     assert not hasattr(chroma_native.chroma, 'cli')
+    assert not hasattr(client._db, 'update_collection')
+    assert not hasattr(client._db, 'get_collection_by_id')
     for parameter in ('configuration_json_str', 'schema_str'):
         try:
             client._db.create_collection('invalid-settings', **{parameter: '{}'})
