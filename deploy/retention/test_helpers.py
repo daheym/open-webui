@@ -99,6 +99,7 @@ class Deployment(unittest.TestCase):
             libs = Path(root) / 'package.libs'
             libs.mkdir()
             (libs / 'libssl.so.3').touch()
+            (libs / 'libavif-1234.so.16').touch()
             check_libraries([root])
             for name in (
                 'libmbedtls.so.21',
@@ -106,6 +107,8 @@ class Deployment(unittest.TestCase):
                 'libmbedx509.so',
                 'librist.so.4',
                 'libxml2-1234.so.2',
+                'libavformat-feae931d.so.62.12.103',
+                'libavcodec.so.59',
             ):
                 with self.subTest(name=name), self.assertRaises(RuntimeError):
                     (libs / name).touch()

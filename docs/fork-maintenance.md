@@ -194,7 +194,8 @@ grouped run labels and the mobile protection controls in German. An offline
 MiniLM and embedded Chroma test verifies that deleting a per-file vector
 leaves an identical ID in a knowledge collection intact. The serving image
 also converts WebM, MP4, FLAC and raw PCM, decodes MP3 with Whisper and
-splits oversized audio. The [vector tests](../deploy/retention/vectors.py)
+splits oversized audio. It exports a text canvas to a PDF and reads the text
+back using offline OCR. The [vector tests](../deploy/retention/vectors.py)
 cross both write and read batch limits. A [separate compatibility test](../deploy/retention/chroma_compat.py)
 opens an official client's persisted HNSW index, updates records with
 collection settings intact, checks tenant isolation and reopens the store

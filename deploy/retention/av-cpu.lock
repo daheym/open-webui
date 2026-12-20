@@ -1,5 +1,0 @@
-# CPython 3.12 Linux aarch64 and x86_64. The older wheel includes libxml2 2.9.13.
-# PyAV 19 drops metadata_errors, still needed by faster-whisper 1.2.1.
-av==18.1.1 \
-    --hash=sha256:86564224ad0029241181db8721093b8858d914ac0218cbe61c5575a172c4d80b \
-    --hash=sha256:99c8f12ad952f86376b80e3d3dbb792d76036018d3e25233c34d5f225faf55e1

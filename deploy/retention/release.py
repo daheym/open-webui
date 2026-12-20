@@ -35,12 +35,12 @@ FRONTEND = [
     'backend/requirements-licenses.json',
     'deploy/retention/Dockerfile',
     'deploy/retention/torch-cpu.lock',
-    'deploy/retention/av-cpu.lock',
     'deploy/retention/release.env',
 ]
 INPUTS = [
     *FRONTEND,
     'deploy/retention/chroma',
+    'deploy/retention/opencv-build.lock',
     'deploy/retention/verify_runtime.py',
     'backend/open_webui',
     'backend/start.sh',
