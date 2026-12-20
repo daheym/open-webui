@@ -1,5 +1,7 @@
 # Build via make fork-build with the verified release image from release.env.
 ARG UPSTREAM_IMAGE=scratch
+ARG PYAV_VERSION=18.1.1
+ARG OPENCV_VERSION=4.14.0.94
 FROM ${UPSTREAM_IMAGE} AS upstream
 
 FROM ghcr.io/astral-sh/uv:0.12.10@sha256:2bb3ebca0a796a155094a27773d290c4b074572e6107f171d88d086682fd2500 AS uv
@@ -20,18 +22,19 @@ COPY crypto/ crypto/
 COPY src/ src/
 COPY static/ static/
 COPY backend/requirements-licenses.json backend/
-COPY deploy/retention/torch-cpu.lock deploy/retention/av-cpu.lock /tmp/
+COPY deploy/retention/torch-cpu.lock /tmp/
+ARG PYAV_VERSION
+ARG OPENCV_VERSION
 # The browser notices must reflect the CPU components in this image.
 RUN --network=none node --input-type=module <<'JS'
 import { readFileSync, writeFileSync } from 'node:fs'
 const path = 'backend/requirements-licenses.json'
 const notices = JSON.parse(readFileSync(path))
-for (const lock of ['torch', 'av']) {
-    const pins = readFileSync(`/tmp/${lock}-cpu.lock`, 'utf8').matchAll(/^(\w+)==(\S+)/gm)
-    for (const [, name, version] of pins) {
-        notices.find(item => item.name === name).version = version
-    }
+for (const [, name, version] of readFileSync('/tmp/torch-cpu.lock', 'utf8').matchAll(/^(\w+)==(\S+)/gm)) {
+    notices.find(item => item.name === name).version = version
 }
+notices.find(item => item.name === 'av').version = process.env.PYAV_VERSION
+notices.find(item => item.name === 'opencv-python-headless').version = process.env.OPENCV_VERSION
 const chroma = notices.find(item => item.name === 'chromadb')
 if (chroma.version !== '1.5.9') throw new Error('Review the embedded Chroma build')
 chroma.name = 'Chroma (embedded storage, modified)'
@@ -77,18 +80,57 @@ FROM upstream AS audio
 WORKDIR /tmp/ffmpeg
 RUN --mount=from=audio-source,target=/sources --network=none \
     dpkg -i /sources/lame.deb && tar -xJf /sources/ffmpeg.tar.xz --strip-components=1 && \
-    ./configure --disable-autodetect --disable-network --disable-everything \
+    ./configure --disable-autodetect --disable-network --disable-everything --disable-static --enable-shared \
         --disable-doc --disable-debug --disable-x86asm --disable-ffplay \
         --extra-cflags='-fstack-protector-strong -D_FORTIFY_SOURCE=2' --extra-ldflags='-Wl,-z,relro,-z,now' \
         --enable-protocol=file,pipe,cache --enable-libmp3lame --enable-zlib \
         --enable-demuxer=aac,ac3,aiff,amr,ape,asf,au,avi,caf,dts,eac3,flac,flv,matroska,mov,mp3,mpegps,mpegts,ogg,pcm_s16le,wav,wv \
         --enable-parser=aac,aac_latm,ac3,dca,flac,mpegaudio,opus,vorbis \
         --enable-decoder='aac,aac_latm,ac3,alac,amrnb,amrwb,ape,dca,eac3,flac,mp1*,mp2*,mp3*,opus,pcm_*,speex,vorbis,wavpack,wma*' \
-        --enable-encoder=libmp3lame,pcm_s16le --enable-muxer=mp3,wav \
+        --enable-encoder=libmp3lame,pcm_s16le,aac,opus,flac --enable-muxer=mp3,wav,mp4,webm,flac \
         --enable-filter=aresample,aformat,anull,atrim && \
-    make -j4 ffmpeg ffprobe && \
-    install -D -t /out/bin ffmpeg ffprobe && \
+    make -j4 && make install DESTDIR=/build && \
+    install -D -t /out/bin /build/usr/local/bin/ffmpeg /build/usr/local/bin/ffprobe && \
+    mkdir -p /out/lib && cp -a /build/usr/local/lib/*.so.* /out/lib/ && \
     install -Dm644 COPYING.LGPLv2.1 /out/share/doc/ffmpeg/COPYING.LGPLv2.1
+
+# The prebuilt PyAV and OpenCV wheels include other FFmpeg versions with
+# affected ASF readers (CVE-2026-154752). Keep one patched audio stack.
+# PyAV 19 also drops metadata_errors, still needed by faster-whisper 1.2.1.
+FROM scratch AS pyav-source
+ARG PYAV_VERSION
+ADD --checksum=sha256:2e364c39521e10a1599c3cffad3f1039999fe727f56bd8545746beb311a060a2 \
+    https://files.pythonhosted.org/packages/d8/d0/879cbd987c085e3c0d45e1bb2e30445f8f5d9265603e3580c71c28687002/av-${PYAV_VERSION}.tar.gz /av.tar.gz
+ADD --checksum=sha256:61abc7feedd20dac6c4ff7ab3a30e17136a067b242ab9253e2b4a6d9a72c2b61 \
+    https://files.pythonhosted.org/packages/9d/55/088578d75bc8dbcbc535af04b1d596ff227ca756dd74f9d3c1c526f955d0/cython-3.3.1-py3-none-any.whl /
+
+FROM audio AS pyav
+WORKDIR /tmp/pyav
+RUN --network=none --mount=from=pyav-source,target=/sources \
+    python -m pip install --no-index --no-deps /sources/*.whl && \
+    tar xzf /sources/av.tar.gz --strip-components=1 && \
+    python setup.py --ffmpeg-dir=/build/usr/local build_ext -j4 bdist_wheel -d /wheels
+
+# RapidOCR uses core image processing and codecs. Omit video backends.
+FROM scratch AS opencv-source
+ARG OPENCV_VERSION
+ADD --checksum=sha256:4afa2ea1214453648be88259f035712454faa9039b686de7753569ba8eec1577 \
+    https://files.pythonhosted.org/packages/67/8a/51ff1c6287be0b6cd3070cf095875da4ff7d6eda38507e6ada5608786a78/opencv_python_headless-${OPENCV_VERSION}.tar.gz /opencv.tar.gz
+
+FROM upstream AS opencv
+WORKDIR /tmp/opencv
+COPY deploy/retention/opencv-build.lock /tmp/
+ENV PATH="/tmp/venv/bin:${PATH}"
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python -m venv --system-site-packages /tmp/venv && \
+    python -m pip install --only-binary=:all: --no-deps --require-hashes -r /tmp/opencv-build.lock
+ENV ENABLE_HEADLESS=1 CMAKE_BUILD_PARALLEL_LEVEL=4 \
+    CMAKE_ARGS="-DBUILD_LIST=core,imgproc,imgcodecs,python3 -DENABLE_BUILD_HARDENING=ON \
+    -DWITH_FFMPEG=OFF -DWITH_GSTREAMER=OFF -DWITH_IPP=OFF -DWITH_ITT=OFF -DWITH_OPENCL=OFF \
+    -DWITH_LAPACK=OFF -DWITH_OPENEXR=OFF -DWITH_OPENJPEG=OFF -DWITH_AVIF=OFF -DWITH_TIFF=OFF -DWITH_WEBP=OFF"
+RUN --network=none --mount=from=opencv-source,target=/sources \
+    tar xzf /sources/opencv.tar.gz --strip-components=1 && \
+    python -m pip wheel --no-build-isolation --no-index --no-deps -v --wheel-dir=/wheels .
 
 # Build only Chroma's native embedded storage component from the 1.5.9 tag.
 # Use the release's Rust and protobuf versions. Fetch the locked dependencies
@@ -140,11 +182,14 @@ RUN --mount=from=shadow,target=/tmp/shadow --network=none \
     dpkg -Gi /tmp/shadow/*.deb && \
     dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge 1:4.17.5-0+deb13u1 && \
     dpkg --compare-versions "$(dpkg-query -W -f='${Version}' login.defs)" ge 1:4.17.5-0+deb13u1
-# CVE-2026-6653 also affects the copy in the upstream PyAV wheel. Keep the
-# CPU override specific to the tested Python 3.12 image.
-COPY deploy/retention/av-cpu.lock /tmp/
-RUN --mount=from=uv,source=/uv,target=/bin/uv --mount=type=cache,target=/root/.cache/uv,sharing=locked \
-    uv pip install --system --link-mode=copy --no-deps --require-hashes -r /tmp/av-cpu.lock && pip check
+# Replace the wheel bundling libxml2 (CVE-2026-6653) and both private
+# FFmpeg builds. Ship only the shared libraries and local audio commands.
+ARG PYAV_VERSION
+ARG OPENCV_VERSION
+COPY --from=audio /out/ /usr/local/
+RUN --network=none --mount=from=pyav,source=/wheels,target=/pyav --mount=from=opencv,source=/wheels,target=/opencv \
+    ldconfig && python -m pip install --force-reinstall --no-index --no-deps --find-links=/pyav --find-links=/opencv \
+        "av==${PYAV_VERSION}" "opencv-python-headless==${OPENCV_VERSION}" && pip check
 # Keep the existing Chroma file format without the Python SDK, CLI, HTTP server
 # or collection-driven model loading (CVE-2026-45829).
 RUN --network=none python -m pip uninstall -y chromadb && pip check
@@ -169,7 +214,6 @@ RUN --network=none apt-mark manual libmariadb3 libgomp1 libmp3lame0 && \
     apt-get purge --no-download --auto-remove -y build-essential gcc linux-libc-dev ffmpeg librist4 libmbedcrypto16 libxml2 && \
     apt-get check && test ! -e /usr/include/linux/version.h && \
     test -z "$(dpkg-query -W -f='${Version}' linux-libc-dev librist4 libmbedcrypto16 libxml2 2>/dev/null)"
-COPY --from=audio /out/ /usr/local/
 RUN --network=none ffmpeg -version && ffprobe -version
 COPY --from=frontend /app/build/ /app/build/
 COPY --from=frontend /app/backend/requirements-licenses.json /app/backend/

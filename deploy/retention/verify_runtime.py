@@ -6,17 +6,36 @@ import inspect
 import json
 import os
 import shutil
+import subprocess
 from pathlib import Path
 
 
 def check_libraries(roots):
     # Include versioned sonames and auditwheel's libname-<hash>.so form.
     excluded = ('libmbedtls', 'libmbedcrypto', 'libmbedx509', 'librist', 'libxml2')
+    media = ('libavcodec', 'libavdevice', 'libavfilter', 'libavformat', 'libavutil', 'libswresample', 'libswscale')
     for root in roots:
         for directory, _, filenames in os.walk(root):
             for name in filenames:
-                if name.startswith(excluded) and '.so' in name:
+                if '.so' not in name:
+                    continue
+                if name.startswith(excluded) or (name.startswith(media) and directory != '/usr/local/lib'):
                     raise RuntimeError(f'Unexpected runtime library {Path(directory) / name}')
+
+
+def check_media():
+    import av
+    import cv2
+
+    # The wheel versions alone do not identify their bundled FFmpeg builds.
+    if av.ffmpeg_version_info != '8.1.4':
+        raise RuntimeError(f'Review the FFmpeg version used by PyAV: {av.ffmpeg_version_info}')
+    for tool in ('ffmpeg', 'ffprobe'):
+        version = subprocess.check_output([tool, '-version'], text=True).splitlines()[0]
+        if not version.startswith(f'{tool} version {av.ffmpeg_version_info} '):
+            raise RuntimeError(f'Unexpected media tool: {version}')
+    if hasattr(cv2, 'VideoCapture') or not hasattr(cv2, 'imdecode'):
+        raise RuntimeError('Expected OpenCV image codecs without video support')
 
 
 def check_chroma():
@@ -37,6 +56,7 @@ def check_chroma():
 
 if __name__ == '__main__':
     check_libraries(['/usr', '/opt', '/app'])
+    check_media()
     check_chroma()
     # lxml and xmlsec link their own XML parsers. Neither needs Debian libxml2.
     from lxml import etree

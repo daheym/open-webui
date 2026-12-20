@@ -20,14 +20,17 @@ The full CPU image has been tested on Linux ARM64 on DGX Spark. The locks
 also contain x86-64 wheels. Requalify other CPUs, especially older ARM boards,
 before relying on them. The initial build needs Internet access for the
 release images, dependency registries, CPU wheels, Debian snapshots and
-the pinned FFmpeg, Chroma and protocol compiler downloads. The audio and
-embedded storage components compile inside Docker with networking off.
+the pinned FFmpeg, PyAV, OpenCV, Chroma and protocol compiler downloads.
+The media and embedded storage components compile inside Docker with networking off.
 Allow ample disk space and memory for Rust, Node and the test images.
 No local compiler, Node, PostgreSQL, Python packages, GPU, Ollama or model
 server is required.
 
 The [security review](retention-security.md) covers this CPU build. It
-uses local-only FFmpeg and ffprobe for audio. When `VECTOR_DB=chroma`, the
+uses local-only FFmpeg and ffprobe for audio. PyAV uses the same libraries.
+OpenCV provides the image processing and codecs used for OCR. Custom tools
+that need OpenCV video capture or other modules require a separate build.
+When `VECTOR_DB=chroma`, the
 image uses embedded SQLite and HNSW in `$DATA_DIR/vector_db` with WebUI
 supplying the embeddings. It omits the Chroma server, CLI and Python SDK.
 An existing `CHROMA_HTTP_HOST` stops startup. A remote store needs a

@@ -31,7 +31,7 @@ graph containing either ZIP crate.
 - [CVE-2026-143060](https://security-tracker.debian.org/tracker/CVE-2026-143060) matched Linux headers. The serving stage purges the headers and compiler. Check the actual host's kernel SMB server separately, as described below.
 - [CVE-2026-115490](https://security-tracker.debian.org/tracker/CVE-2026-115490) concerns the Mbed TLS client. Distribution FFmpeg pulled in the crypto component through RIST. A [verified FFmpeg 8.1.4 release](https://ffmpeg.org/download.html) now provides local audio conversion and probing. Its protocols are limited to files, pipes and caching. The serving stage removes RIST and Mbed TLS.
 - [CVE-2026-116375](https://security-tracker.debian.org/tracker/CVE-2026-116375) matched the same package for a TLS server issue. The build pins the affected APT package families to negative priority and checks for shared copies, including renamed libraries shipped in wheels.
-- [CVE-2026-6653](https://security-tracker.debian.org/tracker/CVE-2026-6653) affects XML parsing. The serving stage removes Debian libxml2 and replaces the PyAV wheel bundling 2.9.13. The [PyAV 18.1.1 CPU pin](../deploy/retention/av-cpu.lock) retains the audio API used by faster-whisper. The [build check](../deploy/retention/verify_runtime.py) checks shared copies and the versions linked into lxml and xmlsec.
+- [CVE-2026-6653](https://security-tracker.debian.org/tracker/CVE-2026-6653) affects XML parsing. The serving stage removes Debian libxml2 and replaces the PyAV wheel bundling 2.9.13. [PyAV 18.1.1](https://pypi.org/project/av/18.1.1/) retains the audio API used by faster-whisper. The [build check](../deploy/retention/verify_runtime.py) checks shared copies and the versions linked into lxml and xmlsec.
 - [CVE-2026-45829](https://github.com/advisories/GHSA-f4j7-r4q5-qw2c) concerns collection creation. The image removes the Chroma Python SDK, server and model loader. The [local binding](../deploy/retention/chroma/embedded.py) builds from the pinned [1.5.9 source](https://github.com/chroma-core/chroma/releases/tag/1.5.9) and accepts no model configuration or schema at creation. WebUI supplies the vectors.
 - [CVE-2026-45833](https://github.com/advisories/GHSA-36p7-vc44-83pf) concerns collection updates. Removing the SDK cleared both scanner matches. The binding also omits the collection configuration update method. Updating individual records still works. Existing collection settings stay on disk without invoking a Python embedding function.
 
@@ -41,6 +41,24 @@ Setting `CHROMA_HTTP_HOST` causes startup to fail so an existing remote
 store cannot silently appear empty. Keep remote model code and automatic
 model updates off. A remote Chroma deployment needs its own security review.
 Revisit the local changes when a fixed supported release is available.
+
+## Additional media finding
+
+The package scan missed two more copies of the ASF reader affected by
+[CVE-2026-154752](https://security-tracker.debian.org/tracker/CVE-2026-154752).
+The ARM64 PyAV 18.1.1 wheel included FFmpeg 8.1.3. The OpenCV 4.13.0.92
+wheel included FFmpeg 5.1.6. Both reported ASF support even with a patched
+command-line tool installed.
+
+The [CPU build](../deploy/retention/Dockerfile) compiles PyAV against the
+same local FFmpeg 8.1.4 libraries as the two commands. It builds
+[OpenCV 4.14.0.94](https://pypi.org/project/opencv-python-headless/4.14.0.94/)
+with image processing and codecs for OCR, omitting video capture. Review
+custom tools that need other OpenCV modules. The build rejects extra FFmpeg
+shared libraries in wheels and checks the linked version. Repeat the
+[audio and PDF tests](../deploy/retention/media.py) when changing any pin.
+Check [upstream media advisories](https://security-tracker.debian.org/tracker/source-package/ffmpeg)
+separately on each release.
 
 ## Repeat the review
 
