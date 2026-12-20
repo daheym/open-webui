@@ -124,7 +124,7 @@ FROM runtime AS application
 RUN --network=none apt-mark manual libmariadb3 libgomp1 libmp3lame0 && \
     apt-get purge --no-download --auto-remove -y build-essential gcc linux-libc-dev ffmpeg librist4 libmbedcrypto16 libxml2 && \
     apt-get check && test ! -e /usr/include/linux/version.h && \
-    test -z "$(dpkg-query -W linux-libc-dev librist4 libmbedcrypto16 libxml2 2>/dev/null)"
+    test -z "$(dpkg-query -W -f='${Version}' linux-libc-dev librist4 libmbedcrypto16 libxml2 2>/dev/null)"
 COPY --from=audio /out/ /usr/local/
 RUN --network=none ffmpeg -version && ffprobe -version
 COPY --from=frontend /app/build/ /app/build/
