@@ -26,7 +26,7 @@ from release import (
     run,
     snapshot,
 )
-from stack import ISOLATED, Stack, digest, mount
+from stack import ISOLATED, Stack, check_vector_upgrade, digest, mount
 
 COMMANDS = (
     'check',
@@ -141,6 +141,7 @@ def tests(ref, revision, image):
             input=(HERE / script).read_bytes(),
             timeout=240,
         )
+    check_vector_upgrade(image)
     for which in ('LEGACY', 'PREVIOUS', 'UPSTREAM'):
         Stack(image, disposable=True).rehearse(which)
     print(f'All three upgrade and rollback rehearsals passed for {image}')

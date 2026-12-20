@@ -106,6 +106,33 @@ def seed(volume, image, head, token):
     )
 
 
+def check_vector_upgrade(image):
+    upstream = official()
+    volume = f'open-webui-retention-ci-vectors-{secrets.token_hex(6)}'
+    token = create_volume(volume)
+    try:
+        for phase, target in [('seed', upstream), ('upgrade', image), ('reopen', upstream)]:
+            require(marker(volume) == token, 'Vector fixture volume changed')
+            run(
+                *ISOLATED,
+                '-i',
+                *mount(volume),
+                *ENV,
+                '-e',
+                f'FIXTURE_ID={token}',
+                target,
+                'python',
+                '-',
+                phase,
+                input=(HERE / 'chroma_compat.py').read_bytes(),
+                timeout=240,
+            )
+        print('Persisted Chroma upgrade and reopen with the official SDK passed.')
+    finally:
+        require(marker(volume) == token, 'Refusing to remove an unknown vector volume')
+        run('docker', 'volume', 'rm', volume)
+
+
 def digest(archive):
     archive.seek(0)
     checksum = hashlib.sha256()

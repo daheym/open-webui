@@ -21,7 +21,7 @@ COPY src/ src/
 COPY static/ static/
 COPY backend/requirements-licenses.json backend/
 COPY deploy/retention/torch-cpu.lock deploy/retention/av-cpu.lock /tmp/
-# The browser notices must reflect the CPU wheels in this image.
+# The browser notices must reflect the CPU components in this image.
 RUN --network=none node --input-type=module <<'JS'
 import { readFileSync, writeFileSync } from 'node:fs'
 const path = 'backend/requirements-licenses.json'
@@ -32,6 +32,10 @@ for (const lock of ['torch', 'av']) {
         notices.find(item => item.name === name).version = version
     }
 }
+const chroma = notices.find(item => item.name === 'chromadb')
+if (chroma.version !== '1.5.9') throw new Error('Review the embedded Chroma build')
+chroma.name = 'Chroma (embedded storage, modified)'
+chroma.url = 'https://github.com/chroma-core/chroma/releases/tag/1.5.9'
 writeFileSync(path, JSON.stringify(notices, null, 1) + '\n')
 JS
 COPY *.config.* tsconfig.json CHANGELOG.md ./
@@ -86,6 +90,40 @@ RUN --mount=from=audio-source,target=/sources --network=none \
     install -D -t /out/bin ffmpeg ffprobe && \
     install -Dm644 COPYING.LGPLv2.1 /out/share/doc/ffmpeg/COPYING.LGPLv2.1
 
+# Build only Chroma's native embedded storage component from the 1.5.9 tag.
+# Use the release's Rust and protobuf versions. Fetch the locked dependencies
+# before allowing build scripts to execute, then compile without networking.
+FROM scratch AS protoc-arm64
+ADD --checksum=sha256:6c554de11cea04c56ebf8e45b54434019b1cd85223d4bbd25c282425e306ecc2 \
+    https://github.com/protocolbuffers/protobuf/releases/download/v31.1/protoc-31.1-linux-aarch_64.zip /protoc.zip
+FROM scratch AS protoc-amd64
+ADD --checksum=sha256:96553041f1a91ea0efee963cb16f462f5985b4d65365f3907414c360044d8065 \
+    https://github.com/protocolbuffers/protobuf/releases/download/v31.1/protoc-31.1-linux-x86_64.zip /protoc.zip
+FROM protoc-${TARGETARCH} AS chroma-source
+ADD --checksum=sha256:f9bfd7e0ed61b2395f897f03a345162cefa45d8b75ac89fe94c08c1751a10cb1 \
+    https://codeload.github.com/chroma-core/chroma/tar.gz/11f3c7435e71024aa0a2b53710a28d3289d922d1 /chroma.tar.gz
+
+FROM rust:1.92.0-trixie@sha256:f58923369ba295ae1f60bc49d03f2c955a5c93a0b7d49acfb2b2a65bebaf350d AS chroma-native
+WORKDIR /chroma
+ENV RUSTUP_TOOLCHAIN=1.92.0 CARGO_NET_GIT_FETCH_WITH_CLI=true \
+    CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_STRIP=symbols
+RUN --mount=from=chroma-source,target=/sources --network=none \
+    tar xzf /sources/chroma.tar.gz --strip-components=1 && \
+    unzip -q /sources/protoc.zip 'bin/*' 'include/*' -d /usr/local && protoc --version
+# Keep the verified sources in this intermediate layer. The offline build
+# must still work when BuildKit has pruned its mutable caches.
+RUN cargo tree --locked -p chromadb_rust_bindings -e normal,build --features pyo3/extension-module >/dev/null && \
+    cp Cargo.lock /tmp/upstream.lock
+COPY deploy/retention/chroma/embedded.py /tmp/
+RUN --network=none --mount=type=cache,target=/chroma/target,sharing=locked \
+    python3 /tmp/embedded.py && \
+    cargo tree --offline -p chromadb_rust_bindings -e normal,build --features pyo3/extension-module --prefix none > /tmp/crates && \
+    cargo build --frozen -j4 --release -p chromadb_rust_bindings --features pyo3/extension-module && \
+    install -Dm755 target/release/libchromadb_rust_bindings.so /out/chromadb_rust_bindings.abi3.so && \
+    install -Dm644 LICENSE /out/LICENSE
+RUN --network=none --mount=type=bind,source=deploy/retention/chroma/inventory.py,target=/tmp/inventory.py \
+    python3 /tmp/inventory.py
+
 FROM upstream AS runtime
 WORKDIR /app/backend
 COPY backend/requirements*.lock backend/requirements*.txt backend/requirements-licenses.json ./
@@ -107,6 +145,12 @@ RUN --mount=from=shadow,target=/tmp/shadow --network=none \
 COPY deploy/retention/av-cpu.lock /tmp/
 RUN --mount=from=uv,source=/uv,target=/bin/uv --mount=type=cache,target=/root/.cache/uv,sharing=locked \
     uv pip install --system --link-mode=copy --no-deps --require-hashes -r /tmp/av-cpu.lock && pip check
+# Keep the existing Chroma file format without the Python SDK, CLI, HTTP server
+# or collection-driven model loading (CVE-2026-45829).
+RUN --network=none python -m pip uninstall -y chromadb && pip check
+COPY --from=chroma-native /out/chromadb_rust_bindings.abi3.so /usr/local/lib/python3.12/site-packages/
+COPY --from=chroma-native /out/LICENSE /out/chroma.cdx.json /usr/local/share/doc/chroma/
+ENV CHROMA_NATIVE_ONLY=true
 ENV DATA_RETENTION_DRY_RUN=true DATA_RETENTION_FORCE_DRY_RUN=true \
     EMBEDDING_MODEL_TRUST_REMOTE_CODE=false RERANKING_MODEL_TRUST_REMOTE_CODE=false \
     EMBEDDING_MODEL_AUTO_UPDATE=false RERANKING_MODEL_AUTO_UPDATE=false

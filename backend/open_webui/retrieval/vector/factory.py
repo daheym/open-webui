@@ -2,6 +2,7 @@ from threading import Lock
 
 from fastapi import HTTPException
 from open_webui.config import (
+    CHROMA_NATIVE_ONLY,
     ENABLE_MILVUS_MULTITENANCY_MODE,
     ENABLE_QDRANT_MULTITENANCY_MODE,
     VECTOR_DB,
@@ -78,6 +79,10 @@ class Vector:
 
                 return ElasticsearchClient()
             case VectorType.CHROMA:
+                if CHROMA_NATIVE_ONLY:
+                    from open_webui.retrieval.vector.dbs.chroma_native import NativeChromaClient
+
+                    return NativeChromaClient()
                 from open_webui.retrieval.vector.dbs.chroma import ChromaClient
 
                 return ChromaClient()

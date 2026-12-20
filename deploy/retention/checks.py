@@ -189,6 +189,20 @@ def image_findings(report, revision, source):
     return sorted(findings)
 
 
+def check_chroma_scan(report, inventory):
+    # The scanner reads the CycloneDX file from the exported image. Ensure
+    # every native crate was included, even when it had no known findings.
+    scanned = {
+        (package['Name'], package['Version'])
+        for result in report['Results']
+        if result['Type'] == 'cargo' and result['Target'] == 'usr/local/share/doc/chroma/chroma.cdx.json'
+        for package in result.get('Packages', [])
+    }
+    expected = {(component['name'], component['version']) for component in inventory['components']}
+    require(any(name == 'chromadb_rust_bindings' for name, _ in expected), 'Missing Chroma binding')
+    require(expected <= scanned, 'Incomplete Chroma Cargo scan')
+
+
 def audit(ref, image):
     REPORTS.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory() as temp:
@@ -262,6 +276,10 @@ def audit(ref, image):
             )
         report = json.loads((REPORTS / 'image.json').read_text())
         rows = image_findings(report, ref, fingerprint(ref, INPUTS))
+        inventory = REPORTS / 'chroma.cdx.json'
+        with inventory.open('wb') as stream:
+            run(*DOCKER, '--network=none', image, 'cat', '/usr/local/share/doc/chroma/chroma.cdx.json', stdout=stream)
+        check_chroma_scan(report, json.loads(inventory.read_text()))
         critical = sum(row[0] == 'CRITICAL' for row in rows)
         passed &= not critical
         summary.extend(
