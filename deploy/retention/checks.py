@@ -166,24 +166,6 @@ def image_findings(report, revision, source):
     require(labels.get('retention.source') == source, 'Scan is for another source tree')
     results = report['Results']
     require({'python-pkg', 'debian'} <= {result['Type'] for result in results}, 'Missing OS or Python scan')
-    return vulnerability_rows(results)
-
-
-def chroma_findings(report, inventory):
-    results = report['Results']
-    scanned = {
-        (package['Name'], package['Version'])
-        for result in results
-        if result['Type'] == 'cargo'
-        for package in result.get('Packages', [])
-    }
-    expected = {(component['name'], component['version']) for component in inventory['components']}
-    require(any(name == 'chromadb_rust_bindings' for name, _ in expected), 'Missing Chroma binding')
-    require(expected <= scanned, 'Incomplete Chroma Cargo scan')
-    return vulnerability_rows(results)
-
-
-def vulnerability_rows(results):
     findings = []
     for result in results:
         vulns = result.get('Vulnerabilities') or []
@@ -207,33 +189,18 @@ def vulnerability_rows(results):
     return sorted(findings)
 
 
-def scan(scanner, cache, source, kind, output):
-    with output.open('wb') as stream:
-        run(
-            *DOCKER,
-            '--network=none',
-            '-v',
-            f'{cache}:/cache',
-            '-v',
-            f'{source}:/input:ro',
-            scanner,
-            '--cache-dir',
-            '/cache',
-            kind,
-            '--offline-scan',
-            '--skip-db-update',
-            '--skip-java-db-update',
-            '--scanners',
-            'vuln',
-            '--no-progress',
-            '--format',
-            'json',
-            '--input' if kind == 'image' else '--list-all-pkgs',
-            '/input',
-            stdout=stream,
-            timeout=600,
-        )
-    return json.loads(output.read_text())
+def check_chroma_scan(report, inventory):
+    # The scanner reads the CycloneDX file from the exported image. Ensure
+    # every native crate was included, even when it had no known findings.
+    scanned = {
+        (package['Name'], package['Version'])
+        for result in report['Results']
+        if result['Type'] == 'cargo' and result['Target'] == 'usr/local/share/doc/chroma/chroma.cdx.json'
+        for package in result.get('Packages', [])
+    }
+    expected = {(component['name'], component['version']) for component in inventory['components']}
+    require(any(name == 'chromadb_rust_bindings' for name, _ in expected), 'Missing Chroma binding')
+    require(expected <= scanned, 'Incomplete Chroma Cargo scan')
 
 
 def audit(ref, image):
@@ -281,22 +248,43 @@ def audit(ref, image):
             timeout=600,
         )
         # Keep the application image and Docker socket away from the networked scanner.
-        with tempfile.NamedTemporaryFile() as tar:
+        with tempfile.NamedTemporaryFile() as tar, (REPORTS / 'image.json').open('wb') as stream:
             run('docker', 'image', 'save', image, stdout=tar)
-            report = scan(scanner, cache, tar.name, 'image', REPORTS / 'image.json')
+            run(
+                *DOCKER,
+                '--network=none',
+                '-v',
+                f'{cache}:/cache',
+                '-v',
+                f'{tar.name}:/image:ro',
+                scanner,
+                '--cache-dir',
+                '/cache',
+                'image',
+                '--offline-scan',
+                '--skip-db-update',
+                '--skip-java-db-update',
+                '--scanners',
+                'vuln',
+                '--no-progress',
+                '--format',
+                'json',
+                '--input',
+                '/image',
+                stdout=stream,
+                timeout=600,
+            )
+        report = json.loads((REPORTS / 'image.json').read_text())
         rows = image_findings(report, ref, fingerprint(ref, INPUTS))
-        # Trivy image scans do not discover Rust crates in a Python extension.
         inventory = REPORTS / 'chroma.cdx.json'
         with inventory.open('wb') as stream:
             run(*DOCKER, '--network=none', image, 'cat', '/usr/local/share/doc/chroma/chroma.cdx.json', stdout=stream)
-        native = scan(scanner, cache, inventory, 'sbom', REPORTS / 'chroma.json')
-        rows.extend(chroma_findings(native, json.loads(inventory.read_text())))
-        rows.sort()
+        check_chroma_scan(report, json.loads(inventory.read_text()))
         critical = sum(row[0] == 'CRITICAL' for row in rows)
         passed &= not critical
         summary.extend(
             [
-                f'Trivy image + Chroma {report["CreatedAt"]} {critical} critical, {len(rows) - critical} high',
+                f'Trivy {report["CreatedAt"]} {critical} critical, {len(rows) - critical} high',
                 'No critical matches. Review high findings.'
                 if passed
                 else 'Promotion blocked. Review the raw reports.',

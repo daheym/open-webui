@@ -10,7 +10,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from checks import chroma_findings, image_findings
+from checks import check_chroma_scan, image_findings
 from diagnostics import compare, parse
 from release import HERE, RELEASE, latest_tag, matching_revision, migration_heads
 from stack import LABEL, Stack, marker, private_network
@@ -70,17 +70,27 @@ class Diagnostics(unittest.TestCase):
 
     def test_native_scan_requires_every_listed_crate_and_reports_critical(self):
         inventory = {'components': [{'name': name, 'version': '1'} for name in ('chromadb_rust_bindings', 'extra')]}
-        cargo = {'Type': 'cargo', 'Packages': [{'Name': 'chromadb_rust_bindings', 'Version': '1'}]}
-        report = {'Results': [cargo]}
+        cargo = {
+            'Type': 'cargo',
+            'Target': 'usr/local/share/doc/chroma/chroma.cdx.json',
+            'Packages': [{'Name': 'chromadb_rust_bindings', 'Version': '1'}],
+        }
+        labels = {'org.opencontainers.image.revision': 'fork', 'retention.source': 'source'}
+        report = {
+            'Metadata': {'ImageConfig': {'config': {'Labels': labels}}},
+            'Results': [{'Type': 'debian'}, {'Type': 'python-pkg'}, cargo],
+        }
         with self.assertRaises(RuntimeError):
-            chroma_findings(report, inventory)
+            check_chroma_scan(report, inventory)
         cargo['Packages'].append({'Name': 'extra', 'Version': '1'})
         cargo['Vulnerabilities'] = [
             {'Severity': 'CRITICAL', 'PkgName': 'extra', 'InstalledVersion': '1', 'VulnerabilityID': 'CVE-test'}
         ]
-        self.assertEqual(chroma_findings(report, inventory)[0][:3], ('CRITICAL', 'cargo', 'extra'))
-        with self.assertRaises(RuntimeError):
-            chroma_findings(report, {'components': []})
+        check_chroma_scan(report, inventory)
+        self.assertEqual(image_findings(report, 'fork', 'source')[0][:3], ('CRITICAL', 'cargo', 'extra'))
+        for missing in ({'components': []}, {'components': [{'name': 'chromadb_rust_bindings', 'version': '2'}]}):
+            with self.assertRaises(RuntimeError):
+                check_chroma_scan(report, missing)
 
 
 class Deployment(unittest.TestCase):
