@@ -35,6 +35,7 @@ FRONTEND = [
     'backend/requirements-licenses.json',
     'deploy/retention/Dockerfile',
     'deploy/retention/torch-cpu.lock',
+    'deploy/retention/av-cpu.lock',
     'deploy/retention/release.env',
 ]
 INPUTS = [

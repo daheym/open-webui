@@ -20,15 +20,17 @@ COPY crypto/ crypto/
 COPY src/ src/
 COPY static/ static/
 COPY backend/requirements-licenses.json backend/
-COPY deploy/retention/torch-cpu.lock /tmp/
+COPY deploy/retention/torch-cpu.lock deploy/retention/av-cpu.lock /tmp/
 # The browser notices must reflect the CPU wheels in this image.
 RUN --network=none node --input-type=module <<'JS'
 import { readFileSync, writeFileSync } from 'node:fs'
 const path = 'backend/requirements-licenses.json'
 const notices = JSON.parse(readFileSync(path))
-const pins = readFileSync('/tmp/torch-cpu.lock', 'utf8').matchAll(/^(torch\w*)==([\d.]+\+cpu)/gm)
-for (const [, name, version] of pins) {
-    notices.find(item => item.name === name).version = version
+for (const lock of ['torch', 'av']) {
+    const pins = readFileSync(`/tmp/${lock}-cpu.lock`, 'utf8').matchAll(/^(\w+)==(\S+)/gm)
+    for (const [, name, version] of pins) {
+        notices.find(item => item.name === name).version = version
+    }
 }
 writeFileSync(path, JSON.stringify(notices, null, 1) + '\n')
 JS
@@ -100,6 +102,11 @@ RUN --mount=from=shadow,target=/tmp/shadow --network=none \
     dpkg -Gi /tmp/shadow/*.deb && \
     dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge 1:4.17.5-0+deb13u1 && \
     dpkg --compare-versions "$(dpkg-query -W -f='${Version}' login.defs)" ge 1:4.17.5-0+deb13u1
+# CVE-2026-6653 also affects the copy in the upstream PyAV wheel. Keep the
+# CPU override specific to the tested Python 3.12 image.
+COPY deploy/retention/av-cpu.lock /tmp/
+RUN --mount=from=uv,source=/uv,target=/bin/uv --mount=type=cache,target=/root/.cache/uv,sharing=locked \
+    uv pip install --system --link-mode=copy --no-deps --require-hashes -r /tmp/av-cpu.lock && pip check
 ENV DATA_RETENTION_DRY_RUN=true DATA_RETENTION_FORCE_DRY_RUN=true \
     EMBEDDING_MODEL_TRUST_REMOTE_CODE=false RERANKING_MODEL_TRUST_REMOTE_CODE=false \
     EMBEDDING_MODEL_AUTO_UPDATE=false RERANKING_MODEL_AUTO_UPDATE=false
@@ -115,9 +122,9 @@ FROM runtime AS application
 # Linux UAPI headers (CVE-2026-143060) and the compiler are build inputs only.
 # Keep shared libraries used by native wheels even without Debian reverse dependencies.
 RUN --network=none apt-mark manual libmariadb3 libgomp1 libmp3lame0 && \
-    apt-get purge --no-download --auto-remove -y build-essential gcc linux-libc-dev ffmpeg librist4 libmbedcrypto16 && \
+    apt-get purge --no-download --auto-remove -y build-essential gcc linux-libc-dev ffmpeg librist4 libmbedcrypto16 libxml2 && \
     apt-get check && test ! -e /usr/include/linux/version.h && \
-    test -z "$(dpkg-query -W linux-libc-dev librist4 libmbedcrypto16 2>/dev/null)"
+    test -z "$(dpkg-query -W linux-libc-dev librist4 libmbedcrypto16 libxml2 2>/dev/null)"
 COPY --from=audio /out/ /usr/local/
 RUN --network=none ffmpeg -version && ffprobe -version
 COPY --from=frontend /app/build/ /app/build/

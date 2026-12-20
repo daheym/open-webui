@@ -70,13 +70,19 @@ class Diagnostics(unittest.TestCase):
 
 
 class Deployment(unittest.TestCase):
-    def test_runtime_rejects_mbed_tls_even_in_a_wheel(self):
+    def test_runtime_rejects_excluded_libraries_even_in_a_wheel(self):
         with tempfile.TemporaryDirectory() as root:
             libs = Path(root) / 'package.libs'
             libs.mkdir()
             (libs / 'libssl.so.3').touch()
             check_libraries([root])
-            for name in ('libmbedtls.so.21', 'libmbedcrypto-1234.so.16', 'libmbedx509.so', 'librist.so.4'):
+            for name in (
+                'libmbedtls.so.21',
+                'libmbedcrypto-1234.so.16',
+                'libmbedx509.so',
+                'librist.so.4',
+                'libxml2-1234.so.2',
+            ):
                 with self.subTest(name=name), self.assertRaises(RuntimeError):
                     (libs / name).touch()
                     check_libraries([root])
