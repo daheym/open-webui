@@ -111,7 +111,9 @@ RUN --network=none --mount=from=pyav-source,target=/sources \
     tar xzf /sources/av.tar.gz --strip-components=1 && \
     python setup.py --ffmpeg-dir=/build/usr/local build_ext -j4 bdist_wheel -d /wheels
 
-# RapidOCR uses core image processing and codecs. Omit video backends.
+# RapidOCR uses core image processing and codecs. OpenCV's Python typing
+# generator also requires calib3d and its features2d dependency. Omit video
+# backends, unused decoders and optional CMake downloads.
 FROM scratch AS opencv-source
 ARG OPENCV_VERSION
 ADD --checksum=sha256:4afa2ea1214453648be88259f035712454faa9039b686de7753569ba8eec1577 \
@@ -125,9 +127,12 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     python -m venv --system-site-packages /tmp/venv && \
     python -m pip install --only-binary=:all: --no-deps --require-hashes -r /tmp/opencv-build.lock
 ENV ENABLE_HEADLESS=1 CMAKE_BUILD_PARALLEL_LEVEL=4 \
-    CMAKE_ARGS="-DBUILD_LIST=core,imgproc,imgcodecs,python3 -DENABLE_BUILD_HARDENING=ON \
-    -DWITH_FFMPEG=OFF -DWITH_GSTREAMER=OFF -DWITH_IPP=OFF -DWITH_ITT=OFF -DWITH_OPENCL=OFF \
-    -DWITH_LAPACK=OFF -DWITH_OPENEXR=OFF -DWITH_OPENJPEG=OFF -DWITH_AVIF=OFF -DWITH_TIFF=OFF -DWITH_WEBP=OFF"
+    CMAKE_ARGS="-DBUILD_LIST=core,imgproc,imgcodecs,calib3d,python3 -DENABLE_BUILD_HARDENING=ON \
+    -DWITH_FFMPEG=OFF -DWITH_GSTREAMER=OFF -DWITH_V4L=OFF -DWITH_OBSENSOR=OFF \
+    -DWITH_ADE=OFF -DWITH_KLEIDICV=OFF -DWITH_IPP=OFF -DWITH_ITT=OFF -DWITH_OPENCL=OFF \
+    -DWITH_LAPACK=OFF -DWITH_PROTOBUF=OFF -DWITH_FLATBUFFERS=OFF -DWITH_JASPER=OFF \
+    -DWITH_OPENEXR=OFF -DWITH_OPENJPEG=OFF -DWITH_AVIF=OFF -DWITH_TIFF=OFF -DWITH_WEBP=OFF \
+    -DWITH_IMGCODEC_HDR=OFF -DWITH_IMGCODEC_PFM=OFF -DWITH_IMGCODEC_PXM=OFF -DWITH_IMGCODEC_SUNRASTER=OFF"
 RUN --network=none --mount=from=opencv-source,target=/sources \
     tar xzf /sources/opencv.tar.gz --strip-components=1 && \
     python -m pip wheel --no-build-isolation --no-index --no-deps -v --wheel-dir=/wheels .
