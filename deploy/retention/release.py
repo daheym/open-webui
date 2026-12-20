@@ -39,6 +39,7 @@ FRONTEND = [
 ]
 INPUTS = [
     *FRONTEND,
+    'deploy/retention/verify_runtime.py',
     'backend/open_webui',
     'backend/start.sh',
     'backend/requirements.lock',
