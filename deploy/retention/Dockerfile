@@ -54,6 +54,36 @@ FROM shadow-${TARGETARCH} AS shadow
 ADD --checksum=sha256:3fb067d6e9491eb88024ed12f2356394c1ae60e6da50291830ec9bccb28bd798 \
     https://snapshot.debian.org/archive/debian-security/20261217T170000Z/pool/updates/main/s/shadow/login.defs_4.17.5-0+deb13u1_all.deb /login.defs.deb
 
+# The audio router needs local files and seekable pipes. Debian FFmpeg also
+# pulls in RIST and Mbed TLS (CVE-2026-115490). Build without network support.
+# Hashes from trixie's signed package lists and the signed FFmpeg release.
+FROM scratch AS lame-arm64
+ADD --checksum=sha256:ed6063f2d913a3b0fcc3d77ee2f0866072635e7e689e8aca27df936cac2f4584 \
+    https://snapshot.debian.org/archive/debian/20261217T170000Z/pool/main/l/lame/libmp3lame-dev_3.100-6+b3_arm64.deb /lame.deb
+FROM scratch AS lame-amd64
+ADD --checksum=sha256:2eecaa85c5d981cf7aa29a5db92d1f7e6f5de3cf7e1a275c59b61ffb07ab1d7c \
+    https://snapshot.debian.org/archive/debian/20261217T170000Z/pool/main/l/lame/libmp3lame-dev_3.100-6+b3_amd64.deb /lame.deb
+FROM lame-${TARGETARCH} AS audio-source
+ADD --checksum=sha256:8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac \
+    https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz /ffmpeg.tar.xz
+
+FROM upstream AS audio
+WORKDIR /tmp/ffmpeg
+RUN --mount=from=audio-source,target=/sources --network=none \
+    dpkg -i /sources/lame.deb && tar -xJf /sources/ffmpeg.tar.xz --strip-components=1 && \
+    ./configure --disable-autodetect --disable-network --disable-everything \
+        --disable-doc --disable-debug --disable-x86asm --disable-ffplay \
+        --extra-cflags='-fstack-protector-strong -D_FORTIFY_SOURCE=2' --extra-ldflags='-Wl,-z,relro,-z,now' \
+        --enable-protocol=file,pipe,cache --enable-libmp3lame --enable-zlib \
+        --enable-demuxer=aac,ac3,aiff,amr,ape,asf,au,avi,caf,dts,eac3,flac,flv,matroska,mov,mp3,mpegps,mpegts,ogg,pcm_s16le,wav,wv \
+        --enable-parser=aac,aac_latm,ac3,dca,flac,mpegaudio,opus,vorbis \
+        --enable-decoder='aac,aac_latm,ac3,alac,amrnb,amrwb,ape,dca,eac3,flac,mp1*,mp2*,mp3*,opus,pcm_*,speex,vorbis,wavpack,wma*' \
+        --enable-encoder=libmp3lame,pcm_s16le --enable-muxer=mp3,wav \
+        --enable-filter=aresample,aformat,anull,atrim && \
+    make -j4 ffmpeg ffprobe && \
+    install -D -t /out/bin ffmpeg ffprobe && \
+    install -Dm644 COPYING.LGPLv2.1 /out/share/doc/ffmpeg/COPYING.LGPLv2.1
+
 FROM upstream AS runtime
 WORKDIR /app/backend
 COPY backend/requirements*.lock backend/requirements*.txt backend/requirements-licenses.json ./
@@ -84,10 +114,12 @@ RUN --mount=type=cache,target=/root/.cache/pip pip install --disable-pip-version
 FROM runtime AS application
 # Linux UAPI headers (CVE-2026-143060) and the compiler are build inputs only.
 # Keep shared libraries used by native wheels even without Debian reverse dependencies.
-RUN --network=none apt-mark manual libmariadb3 libgomp1 && \
-    apt-get purge --no-download --auto-remove -y build-essential gcc linux-libc-dev && \
+RUN --network=none apt-mark manual libmariadb3 libgomp1 libmp3lame0 && \
+    apt-get purge --no-download --auto-remove -y build-essential gcc linux-libc-dev ffmpeg librist4 libmbedcrypto16 && \
     apt-get check && test ! -e /usr/include/linux/version.h && \
-    ! dpkg-query -W linux-libc-dev
+    test -z "$(dpkg-query -W linux-libc-dev librist4 libmbedcrypto16 2>/dev/null)"
+COPY --from=audio /out/ /usr/local/
+RUN --network=none ffmpeg -version && ffprobe -version
 COPY --from=frontend /app/build/ /app/build/
 COPY --from=frontend /app/backend/requirements-licenses.json /app/backend/
 COPY backend/open_webui/ /app/backend/open_webui/
