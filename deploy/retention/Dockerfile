@@ -82,6 +82,12 @@ COPY backend/tests/requirements-retention.txt /tmp/
 RUN --mount=type=cache,target=/root/.cache/pip pip install --disable-pip-version-check -r /tmp/requirements-retention.txt && pip check
 
 FROM runtime AS application
+# Linux UAPI headers (CVE-2026-143060) and the compiler are build inputs only.
+# Keep shared libraries used by native wheels even without Debian reverse dependencies.
+RUN --network=none apt-mark manual libmariadb3 libgomp1 && \
+    apt-get purge --no-download --auto-remove -y build-essential gcc linux-libc-dev && \
+    apt-get check && test ! -e /usr/include/linux/version.h && \
+    ! dpkg-query -W linux-libc-dev
 COPY --from=frontend /app/build/ /app/build/
 COPY --from=frontend /app/backend/requirements-licenses.json /app/backend/
 COPY backend/open_webui/ /app/backend/open_webui/
