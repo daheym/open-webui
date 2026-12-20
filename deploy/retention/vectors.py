@@ -9,7 +9,6 @@ import sys
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
 from uuid import uuid4
 
 if not __debug__ or os.getenv('RETENTION_TEST') != 'synthetic':
@@ -72,8 +71,6 @@ with tempfile.TemporaryDirectory() as test:
     assert result.distances == [[1, 0.5], [1, 0.5]]
     assert client.search(sample, [[0, 1]], filter={'group': 'x'}).ids == [['a']]
     assert client.query(sample, {'group': {'$in': ['y']}}, limit=1).documents == [['second']]
-    with patch.object(chroma_native, 'GET_PAGE_SIZE', 1):
-        assert sorted(client.get(sample).ids[0]) == ['a', 'b']
     first.text = 'revised'
     client.upsert(sample, [first])
     client.delete(sample, filter={'group': 'y'})
@@ -81,6 +78,21 @@ with tempfile.TemporaryDirectory() as test:
     assert client.get(sample).documents == [['revised']]
     client.delete_collection(sample)
     assert not client.has_collection(sample)
+
+    # Cross the native SQLite write limit and the application's read page size.
+    size = max(client._db.get_max_batch_size(), chroma_native.GET_PAGE_SIZE) + 1
+    records = [
+        {'id': str(n), 'vector': [n % 23, 1, n % 41], 'text': f'row {n}', 'metadata': {'position': n}}
+        for n in range(size)
+    ]
+    client.insert(sample, records)
+    result = client.get(sample)
+    assert set(result.ids[0]) == {row['id'] for row in records}
+    for key, text, meta in zip(result.ids[0], result.documents[0], result.metadatas[0], strict=True):
+        assert text == f'row {key}' and meta['position'] == int(key)
+    client.delete_collection(sample)
+    print(f'Chroma batch and page boundaries passed with {size} vectors.')
+
     model = SentenceTransformer(EMBEDDING_MODEL, local_files_only=True, trust_remote_code=False, device='cpu')
     document = 'The synthetic blue notebook is on the desk.'
     vectors = model.encode([document, 'Where is the blue notebook?']).tolist()
