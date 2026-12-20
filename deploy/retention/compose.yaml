@@ -73,6 +73,7 @@ services:
       DATABASE_URL: sqlite:////app/backend/data/webui.db
       ENABLE_DB_MIGRATIONS: "true"
       VECTOR_DB: chroma
+      CHROMA_NATIVE_ONLY: "true"
       CHROMA_HTTP_HOST: ""
       EMBEDDING_MODEL_TRUST_REMOTE_CODE: "false"
       RERANKING_MODEL_TRUST_REMOTE_CODE: "false"

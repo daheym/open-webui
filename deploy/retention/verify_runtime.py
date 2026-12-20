@@ -27,6 +27,8 @@ def check_chroma():
     parameters = inspect.signature(native.Bindings.create_collection).parameters
     if set(parameters) != {'self', 'name', 'metadata', 'get_or_create', 'tenant', 'database'}:
         raise RuntimeError('Review the embedded collection creation API')
+    if hasattr(native.Bindings, 'update_collection') or hasattr(native.Bindings, 'get_collection_by_id'):
+        raise RuntimeError('Unexpected Chroma collection configuration API')
     inventory = json.loads(Path('/usr/local/share/doc/chroma/chroma.cdx.json').read_text())
     digest = hashlib.sha256(Path(native.__file__).read_bytes()).hexdigest()
     if inventory['metadata']['component']['hashes'] != [{'alg': 'SHA-256', 'content': digest}]:

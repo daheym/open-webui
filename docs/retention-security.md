@@ -1,87 +1,111 @@
 # Security review for the retention fork
 
-**20 December 2026 · Local evaluation only. Production remains blocked.**
+**20 December 2026 · The Linux ARM64 CPU candidate clears the critical audit gate. Private staging and operator approval remain open.**
 
-## v0.14.3 integration
+## What changed
 
-The [v0.14.3 release](https://github.com/open-webui/open-webui/releases/tag/v0.14.3)
-includes application security fixes. The image audit still blocks production.
-A scan of the ARM64 v0.14.3 fork (`563c586c010c`) and the previous v0.14.2
-fork (`ac10f0611f06`) with the same Trivy database found identical critical
-and high matches by package, installed version, advisory and severity.
-Both images had four critical and 137 high Debian matches, plus two critical
-and two high Python matches. The npm audit found zero critical matches,
-one high match in the production graph and three high matches in total.
+The [v0.14.3](https://github.com/open-webui/open-webui/releases/tag/v0.14.3)
+fork started at `2f21cb09511e` with six critical image matches. The following
+results apply to the final serving stage of the [retention Dockerfile](../deploy/retention/Dockerfile).
+The generic upstream Dockerfile, development tools, other architectures,
+installed extensions, external services and host kernel need separate review.
 
-## Scope
+| Scan                   | Starting critical | Candidate critical | Candidate high |
+| ---------------------- | ----------------: | -----------------: | -------------: |
+| Debian packages        |                 4 |                  0 |             83 |
+| Python distributions   |                 2 |                  0 |              0 |
+| Embedded Chroma crates |        Unreported |                  0 |              5 |
+| Production npm graph   |                 0 |                  0 |              1 |
+| Full npm graph         |                 0 |                  0 |              3 |
 
-These results describe the Linux ARM64 CPU image and the checked-in
-dependency graph on the review date. A package match requires an exposure
-assessment. The audit command fails on any critical match, including one
-whose affected feature is disabled. It contains no local ignore list.
+Trivy counts package and advisory pairs. Its 88 high matches cover 30
+Debian advisories and three Rust advisories. The full npm count includes
+the production graph. The original image scan missed Rust dependencies
+inside the Python wheel. A separate check of that wheel's inventory also
+flagged [ZIP extraction](https://github.com/zip-rs/zip2/security/advisories/GHSA-m665-v7pm-7grj).
+The new build omits the Chroma CLI and Swagger UI and rejects a dependency
+graph containing either ZIP crate.
+
+## The six image fixes
+
+- [CVE-2026-143060](https://security-tracker.debian.org/tracker/CVE-2026-143060) matched Linux headers. The serving stage purges the headers and compiler. Check the actual host's kernel SMB server separately, as described below.
+- [CVE-2026-115490](https://security-tracker.debian.org/tracker/CVE-2026-115490) concerns the Mbed TLS client. Distribution FFmpeg pulled in the crypto component through RIST. A [verified FFmpeg 8.1.4 release](https://ffmpeg.org/download.html) now provides local audio conversion and probing. Its protocols are limited to files, pipes and caching. The serving stage removes RIST and Mbed TLS.
+- [CVE-2026-116375](https://security-tracker.debian.org/tracker/CVE-2026-116375) matched the same package for a TLS server issue. The build pins the affected APT package families to negative priority and checks for shared copies, including renamed libraries shipped in wheels.
+- [CVE-2026-6653](https://security-tracker.debian.org/tracker/CVE-2026-6653) affects XML parsing. The serving stage removes Debian libxml2 and replaces the PyAV wheel bundling 2.9.13. The [PyAV 18.1.1 CPU pin](../deploy/retention/av-cpu.lock) retains the audio API used by faster-whisper. The [build check](../deploy/retention/verify_runtime.py) checks shared copies and the versions linked into lxml and xmlsec.
+- [CVE-2026-45829](https://github.com/advisories/GHSA-f4j7-r4q5-qw2c) concerns collection creation. The image removes the Chroma Python SDK, server and model loader. The [local binding](../deploy/retention/chroma/embedded.py) builds from the pinned [1.5.9 source](https://github.com/chroma-core/chroma/releases/tag/1.5.9) and accepts no model configuration or schema at creation. WebUI supplies the vectors.
+- [CVE-2026-45833](https://github.com/advisories/GHSA-36p7-vc44-83pf) concerns collection updates. Removing the SDK cleared both scanner matches. The binding also omits the collection configuration update method. Updating individual records still works. Existing collection settings stay on disk without invoking a Python embedding function.
+
+Both Chroma advisories listed no patched release at review time. This
+profile uses embedded SQLite and HNSW in the existing `vector_db` directory.
+Setting `CHROMA_HTTP_HOST` causes startup to fail so an existing remote
+store cannot silently appear empty. Keep remote model code and automatic
+model updates off. A remote Chroma deployment needs its own security review.
+Revisit the local changes when a fixed supported release is available.
 
 ## Repeat the review
 
-Run `make fork-audit` from the clean candidate. Review the revision, image ID,
-scan date, package versions, fixed versions and references in
-`artifacts/retention/review.txt`. Keep `npm.json`, `npm-production.json`
-and `image.json` with the build record. Recheck the reports before any
-promotion and whenever a relevant advisory changes. Raw reports can include
-image configuration and should stay private.
+Run `make fork-audit` from the clean candidate. Check the revision, image
+ID, scan date, package versions, fixed versions and references in
+`artifacts/retention/review.txt`. Keep `npm.json`, `npm-production.json`,
+`image.json` and `chroma.cdx.json` with the build record. Raw reports can
+include image configuration and should stay private.
 
-The helper runs npm audit on the full and production lock graphs. Trivy
-downloads its database separately, then scans an exported image with
-networking disabled and without access to the Docker socket. It requires
-both an OS and a Python result and checks the scanned source and revision.
-The scan does not cover the host kernel, third-party tools installed at
-runtime, external services or every library bundled inside binary wheels.
+The helper audits both npm graphs. Trivy downloads its database separately,
+then scans an exported image offline without Docker socket access. The
+build binds the native inventory to the extension's SHA-256 digest. The
+audit requires OS and Python results, a matching source tree and revision,
+and coverage of every Cargo component in the inventory. This includes build
+dependencies. Missing coverage or a critical match fails the gate. There
+is no ignore list. Recheck on the intended architecture before promotion
+and when advisories change. Scanning cannot find every statically linked
+library or code installed after the build.
 
-## v0.14.2 comparison on 18 December 2026
+## Host and high findings to review before promotion
 
-| Scan                            | Official v0.14.2 | Fork candidate |
-| ------------------------------- | ---------------: | -------------: |
-| Python critical matches         |                2 |              2 |
-| Python high matches             |               10 |              2 |
-| Debian critical matches         |                4 |              4 |
-| Debian high matches             |              135 |            133 |
-| Production npm critical matches |                2 |              0 |
-| Production npm high matches     |                9 |              1 |
+**Kernel SMB server.** Check [the host vendor's status](https://ubuntu.com/security/CVE-2026-143060)
+against the running kernel. On the target Linux host inspect the configured
+driver, loaded module and listeners.
 
-The ARM64 fork image has the same six critical matches as the official
-image. Its 135 high matches are a subset of the official image's 145. Keep
-the audit gate closed until the critical findings are addressed and the high
-findings reviewed. Both scans used the same Trivy database. Counts represent
-package and advisory pairs in Trivy and affected packages in
-npm. The npm production graph includes browser build tools that are absent
-from the serving container.
+```bash
+uname -r
+grep '^CONFIG_SMB_SERVER=' "/boot/config-$(uname -r)"
+test ! -d /sys/module/ksmbd
+ss -H -ltn 'sport = :445'
+```
 
-## Critical review
+A modular driver can load later. Keep the affected server disabled on a
+vulnerable host. If built in, loaded or required, verify a vendor fix and
+the effective SMB service before promotion. An empty listener check alone
+cannot establish that the kernel is patched.
 
-| Component and owner                   | Applicability and required action                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Chroma 1.5.9 · application maintainer | [CVE-2026-45829](https://github.com/advisories/GHSA-f4j7-r4q5-qw2c) and [CVE-2026-45833](https://github.com/advisories/GHSA-36p7-vc44-83pf) concern the Chroma server. The local profile runs an embedded persistent client. The vector test verifies local storage, absence of the server routes and disabled remote model code. Keep the Chroma API private and remote model code off. Verify the actual target separately. Track [Chroma releases](https://github.com/chroma-core/chroma/releases). |
-| libxml2 · image maintainer            | Debian tracks [CVE-2026-6653](https://security-tracker.debian.org/tracker/CVE-2026-6653) for the installed trixie build `2.12.7+dfsg+really2.9.14-2.1+deb13u3`. It can affect XML parsing. Media libraries depend on this package. The stable and security repositories offered no newer fixed package in this review. **Hold promotion until patched or the input paths are verified safe.**                                                                                                          |
-| libmbedcrypto16 · image maintainer    | [CVE-2026-115490](https://security-tracker.debian.org/tracker/CVE-2026-115490) and [CVE-2026-116375](https://security-tracker.debian.org/tracker/CVE-2026-116375) describe TLS 1.3 behavior. The Debian image contains the crypto component via librist, with no matching Mbed TLS protocol library installed. Recheck native libraries and distribution fixes on each rebuild.                                                                                                                        |
-| linux-libc-dev · host operator        | [CVE-2026-143060](https://security-tracker.debian.org/tracker/CVE-2026-143060) concerns the kernel SMB server. This package supplies build headers. Check the actual host's kernel and service exposure through its own update process.                                                                                                                                                                                                                                                                |
+**Untrusted input and storage.** These paths need explicit checks on a
+private restore. The Debian scan lists no fixed versions for its high matches.
 
-The Chroma advisories list no patched version at review time. Two additional
-high matches, CVE-2026-45830 and CVE-2026-45831, also require review before
-using a remote or multi-tenant Chroma service. Avoid switching vector
-backends just to remove a scanner match. Existing embeddings and access
-controls would need a separate migration and validation.
+- [Expat](https://security-tracker.debian.org/tracker/source-package/expat) has five matches for parser state, entities and attributes. CPython's bundled parser also reports 2.9.0. CalDAV responses and Yandex search results can reach XML parsers. Disable unused integrations, restrict providers to trusted endpoints and review uploaded document parsers. Block untrusted XML paths pending fixes or verified isolation.
+- [SQLite](https://security-tracker.debian.org/tracker/source-package/sqlite3) has six matches involving FTS5, changesets and shell recovery. The WebUI database uses 3.46.1. Chroma also builds SQLite 3.46.0 and uses a trigram FTS5 table. The adapter exposes record operations and metadata filters. Keep arbitrary SQL, external changesets, untrusted database files, shell recovery and write access by other containers out of this deployment. Only restore trusted snapshots.
 
-## Resolved matches and remaining high priorities
+**Service and tool isolation.** Reassess the following if the target differs
+from the isolated CPU profile.
+
+- The [curl SSH](https://curl.se/docs/CVE-2026-12064.html) and [connection reuse](https://curl.se/docs/CVE-2026-8458.html) paths require options or authentication absent from the local HTTP probes. Keep probes on loopback with explicit schemes.
+- [Git](https://security-tracker.debian.org/tracker/source-package/git), [dpkg](https://security-tracker.debian.org/tracker/source-package/dpkg), [Perl archives](https://security-tracker.debian.org/tracker/CVE-2026-9538) and [infocmp](https://security-tracker.debian.org/tracker/CVE-2025-69720) require repository, source package, archive or terminal operations. Keep developer workflows, untrusted tools, external package installs and shell access out of the service.
+- [Mount and namespace utilities](https://security-tracker.debian.org/tracker/source-package/util-linux) and [libacl](https://security-tracker.debian.org/tracker/CVE-2026-54369) need local privilege and file boundary review. Avoid privileged containers, added mount capabilities, host namespaces and user-controlled bind sources. Keep the Docker socket and host filesystems inaccessible.
+- The image contains client libraries for [MariaDB](https://security-tracker.debian.org/tracker/source-package/mariadb), [Kerberos](https://security-tracker.debian.org/tracker/CVE-2026-137717), [systemd](https://security-tracker.debian.org/tracker/CVE-2026-16742) and [X11](https://security-tracker.debian.org/tracker/CVE-2026-88806). The local profile runs SQLite with no MySQL client program or replication service, KDC, homed service or X display. Recheck any external database and desktop integrations.
+- The embedded engine uses local storage. It serves no [Smithy JSON endpoint](https://aws.amazon.com/security/security-bulletins/2026-067-aws/) and supplies no [revocation list](https://github.com/advisories/GHSA-82j2-j2ch-gfr8) to webpki. Review of the binding found no indexed traversal of PyO3 list or tuple iterators using [the affected methods](https://github.com/advisories/GHSA-36hh-v3qg-5jq4). Recheck these assumptions and the locked crates on every native update.
+- [SvelteKit remote functions](https://github.com/advisories/GHSA-3r8g-jcqq-3p5j) are disabled in this static build. Cypress and [extract-zip](https://github.com/advisories/GHSA-jmr9-qjv8-65gv) are development dependencies. The build skips Cypress binary installation and the separate browser suite uses Chromium and Playwright. Keep untrusted archives out of [extraction tools](https://github.com/advisories/GHSA-7pqw-9j4j-h8q3).
+
+## Earlier fixes still in place
+
+The [December baseline review](https://github.com/daheym/open-webui/blob/2f21cb09511e88224f985b5cecd70b1f426c43e6/docs/retention-security.md)
+records the v0.14.2 comparison and the original v0.14.3 hold.
 
 - The v0.14.2 release incorporates the earlier [JWT and OAuth fixes](https://github.com/open-webui/open-webui/pull/36590) and [sentence-transformers update](https://github.com/open-webui/open-webui/pull/36591). These address critical matches in [PyJWT](https://github.com/advisories/GHSA-ffc3-869f-jxw9), [Authlib](https://github.com/advisories/GHSA-6v38-4h7w-rj9h) and [sentence-transformers](https://github.com/advisories/GHSA-jhr6-gm9c-rqjv).
 - The additional Python locks update cryptography, filelock, fsspec, datasets, PyArrow and transformers. The CPU build checks package compatibility and native imports, pairs torch and torchaudio 2.10.0 with torchvision 0.25.0, disables automatic embedding model updates and uses hash-verified wheels. Older Raspberry Pi CPUs need separate qualification.
 - The image applies the [Debian shadow update](https://security-tracker.debian.org/tracker/CVE-2026-150246) for `passwd` and `login.defs`. The Dockerfile checks the SHA-256 values from the signed Debian security package lists and installs the packages offline. Remove the extra stages once both supported base architectures include the fix. Recheck the distribution and the pins on each release.
-- The frontend maintainer updated Vite, Vitest, cross-spawn, DOMPurify and SheetJS. The production npm graph retains one high match in [SvelteKit remote functions](https://github.com/advisories/GHSA-3r8g-jcqq-3p5j). This project builds a static frontend with the experimental remote functions flag off. Revisit when changing adapters or moving to the next major version.
-- The full npm graph has three high matches including Cypress and [extract-zip](https://github.com/advisories/GHSA-jmr9-qjv8-65gv). The Docker build skips Cypress binary installation. The isolated browser suite uses Chromium and Playwright. Keep untrusted archives out of developer tools and follow the [second extraction advisory](https://github.com/advisories/GHSA-7pqw-9j4j-h8q3).
-- The image maintainer must assess the Debian high matches listed individually in `review.txt`. Prioritize packages handling user files, media, network traffic, SQLite and authentication. Track the [Debian security tracker](https://security-tracker.debian.org/tracker/) and rebuild using the next reviewed official digest. A new base requires another full test and scan.
 
 ## Browser sessions on the LAN
 
-v0.14.2 uses HTTP-only cookies. Use HTTPS for real users, a private signing
+The current release uses HTTP-only cookies. Use HTTPS for real users, a private signing
 key, an exact canonical URL and explicit CORS origins. A different port
 alone cannot isolate cookies. Use a separate hostname or browser profile
 for the test site. Keep the optional HTTP listener restricted to a trusted

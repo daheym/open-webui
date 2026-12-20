@@ -16,6 +16,14 @@ def section(path, start, end, new=''):
     replace(path, source[begin : source.index(end, begin)], new)
 
 
+# Archive extraction times otherwise change the embedded SQL migrations'
+# metadata and binary digest even when all migration bytes are identical.
+replace(
+    Path('Cargo.toml'),
+    '"include-exclude", "debug-embed"',
+    '"include-exclude", "debug-embed", "deterministic-timestamps"',
+)
+
 # Only the local executor and its storage dependencies. Omit the server,
 # Swagger UI, CLI and the archive extraction dependencies they bring along.
 frontend = Path('rust/frontend')
@@ -77,3 +85,17 @@ section(
 
 """,
 )
+
+# CVE-2026-45833. Never let a record update replace a collection's model
+# settings. WebUI looks up collections by scoped name and only writes records.
+section(
+    api,
+    '    #[pyo3(signature = (collection_id, tenant = DEFAULT_TENANT.to_string()',
+    '    fn delete_collection(',
+)
+replace(api, 'CollectionMetadataUpdate, ')
+replace(api, ', GetCollectionByIdRequest')
+replace(api, 'InternalUpdateCollectionConfiguration, ')
+replace(api, ' UpdateCollectionConfiguration, UpdateCollectionRequest,')
+replace(api, ', WrappedSerdeJsonError')
+replace(bindings / 'Cargo.toml', 'serde_json = { workspace = true }')

@@ -19,9 +19,19 @@ with BuildKit and a recent Docker Compose plugin supporting `up --wait`.
 The full CPU image has been tested on Linux ARM64 on DGX Spark. The locks
 also contain x86-64 wheels. Requalify other CPUs, especially older ARM boards,
 before relying on them. The initial build needs Internet access for the
-release images, dependency registries and CPU wheels. Allow ample disk space
-and memory for Node and the test images. No local Node, PostgreSQL, Python
-packages, GPU, Ollama or model server is required.
+release images, dependency registries, CPU wheels, Debian snapshots and
+the pinned FFmpeg, Chroma and protocol compiler downloads. The audio and
+embedded storage components compile inside Docker with networking off.
+Allow ample disk space and memory for Rust, Node and the test images.
+No local compiler, Node, PostgreSQL, Python packages, GPU, Ollama or model
+server is required.
+
+The [security review](retention-security.md) covers this CPU build. It
+uses local-only FFmpeg and ffprobe for audio. When `VECTOR_DB=chroma`, the
+image uses embedded SQLite and HNSW in `$DATA_DIR/vector_db` with WebUI
+supplying the embeddings. It omits the Chroma server, CLI and Python SDK.
+An existing `CHROMA_HTTP_HOST` stops startup. A remote store needs a
+separately reviewed deployment and migration plan.
 
 ## First start
 
@@ -86,8 +96,8 @@ still has just one entry.
 | `make fork-ui`                        | With the backend running, use Vite at http://127.0.0.1:5173. Changes under `src` reload from a read-only mount. Stop it with Ctrl+C. Restart it for configuration or package changes. |
 | `make fork-build`                     | Build the committed application without starting any services. Record the printed tag, image ID and source fingerprint.                                                               |
 | `make fork-lint`                      | Check dependency locks and notices, formatting, localization, Ruff, Vitest and the difference from upstream Svelte diagnostics.                                                       |
-| `make fork-test`                      | Run isolated database, browser and vector tests and three official upgrade and rollback rehearsals. The development stack can stay up.                                                |
-| `make fork-audit`                     | Scan the locked npm graph and the application image. A failed gate blocks promotion. Review `artifacts/retention/review.txt` and the JSON reports.                                    |
+| `make fork-test`                      | Run isolated database, browser, audio and vector tests and three official upgrade and rollback rehearsals. The development stack can stay up.                                         |
+| `make fork-audit`                     | Scan the npm graphs and application image, including Chroma's native dependencies. Review `artifacts/retention/review.txt` and the JSON reports.                                      |
 | `make fork-sync-check`                | Find the newest stable tag and preview the Git merge and migration heads. Set `VERSION=v0.14.3` for a specific tag.                                                                   |
 
 Use the `fork-` commands in this guide. Plain `make`, `make install` and the
