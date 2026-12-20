@@ -16,6 +16,14 @@ def section(path, start, end, new=''):
     replace(path, source[begin : source.index(end, begin)], new)
 
 
+# Archive extraction times otherwise change the embedded SQL migrations'
+# metadata and binary digest even when all migration bytes are identical.
+replace(
+    Path('Cargo.toml'),
+    '"include-exclude", "debug-embed"',
+    '"include-exclude", "debug-embed", "deterministic-timestamps"',
+)
+
 # Only the local executor and its storage dependencies. Omit the server,
 # Swagger UI, CLI and the archive extraction dependencies they bring along.
 frontend = Path('rust/frontend')
