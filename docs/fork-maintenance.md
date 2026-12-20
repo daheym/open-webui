@@ -1,6 +1,6 @@
 # Maintaining the retention fork
 
-**20 December 2026 · Development and local evaluation are supported. Production promotion is on hold.**
+**20 December 2026 · The ARM64 CPU image is a local staging candidate. Production requires target-specific verification and operator approval.**
 
 Use [the Docker guide](retention-arm64.md) to start the isolated build. The
 [retention policy](data-retention.md) describes the scope of deletion and the
@@ -19,6 +19,12 @@ and v0.14.3. The two latest releases share the official database head
 checks the selected platform and image revision. The application version stays
 aligned with upstream. Record the full fork revision, image ID, base digest,
 lockfile checksums and test reports together before any deployment.
+
+The [six critical image findings](retention-security.md) are cleared in the
+retention build. Check the target kernel, integrations and remaining high
+findings before promotion. This build requires local storage when using
+Chroma. Confirm the current vector directory and tenant before restarting.
+Never clear a remote host setting just to make the application start.
 
 **Plan for a new browser sign-in.** Since v0.14.2 the browser uses HTTP-only cookies and short-lived
 access tokens. For a production deployment set the canonical WebUI URL to the browser's actual origin,
@@ -159,7 +165,7 @@ docker buildx imagetools inspect "ghcr.io/open-webui/open-webui:$VERSION"
 
 1. Review the changelog and upstream diff. Verify release provenance, image digest and OCI revision. Move the old official pins to `PREVIOUS_*` and the old fork head to `PREVIOUS_FORK_HEAD` in `release.env`, then update `UPSTREAM_*` and `FORK_HEAD`. Keep `LEGACY_*` aligned with any older deployed release. Keep the previous deployed fork image and matching snapshots separately.
 2. Check both migration histories. If they diverge, add a new explicit merge revision after reviewing data operations on both branches. Preserve deployed revision IDs. Update migration fixtures for the old official release, previous fork, new official release and clean install. Recheck uploaded objects, shared grants, model metadata and all newly introduced reference tables.
-3. Review the npm, Python, CPU wheel and Pyodide inputs, image build stages, default security settings and inherited workflows. Compare patch IDs with upstream. Resolve superseded backports and regenerate locks and third-party notices. Commit the intended build and test inputs.
+3. Review the npm, Python, CPU wheel and Pyodide inputs, image build stages, default security settings and inherited workflows. Verify signed FFmpeg sources, Debian hashes and the embedded Chroma tag, Cargo lock and binding changes. Recheck the [runtime guards](../deploy/retention/verify_runtime.py) and the [native inventory](../deploy/retention/chroma/inventory.py). Compare patch IDs with upstream. Resolve superseded backports and regenerate locks and third-party notices. Commit the intended build and test inputs.
 4. Run all checks below and review every failure. Keep the branch out of production while any blocking condition remains. Merge accepted integrations back into `fork/stable` with history intact. Rebuild and recheck the actual final commit. Never rebase a published stable branch or publish upstream-style `v*` tags from the fork.
 
 ```bash
@@ -186,7 +192,13 @@ after restart, sign-out, model selection, streaming with and without
 WebSockets, interrupted tab renewal, saved chat reload, keyboard interaction,
 grouped run labels and the mobile protection controls in German. An offline
 MiniLM and embedded Chroma test verifies that deleting a per-file vector
-leaves an identical ID in a knowledge collection intact.
+leaves an identical ID in a knowledge collection intact. The serving image
+also converts WebM, MP4, FLAC and raw PCM, decodes MP3 with Whisper and
+splits oversized audio. The [vector tests](../deploy/retention/vectors.py)
+cross both write and read batch limits. A [separate compatibility test](../deploy/retention/chroma_compat.py)
+opens an official client's persisted HNSW index, updates records with
+collection settings intact, checks tenant isolation and reopens the store
+with the official client.
 
 Three temporary Compose projects exercise upgrades from v0.14.0, v0.14.2
 and v0.14.3. They check sign-in, member and nonmember access, pins, streamed chat
