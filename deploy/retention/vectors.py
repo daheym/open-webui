@@ -1,11 +1,15 @@
 """Run by stdin in a fresh, network-isolated application container."""
 
 import asyncio
+import importlib.util
 import os
 import secrets
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 from uuid import uuid4
 
 if not __debug__ or os.getenv('RETENTION_TEST') != 'synthetic':
@@ -26,7 +30,9 @@ with tempfile.TemporaryDirectory() as test:
     )
     from open_webui.config import CHROMA_DATA_PATH, EMBEDDING_MODEL, EMBEDDING_MODEL_TRUST_REMOTE_CODE
     from open_webui.main import app
+    from open_webui.retrieval.vector.dbs import chroma_native
     from open_webui.retrieval.vector.factory import get_vector_db_client
+    from open_webui.retrieval.vector.main import VectorItem
     from open_webui.utils import retention_resources as resources
     from sentence_transformers import SentenceTransformer
 
@@ -34,7 +40,47 @@ with tempfile.TemporaryDirectory() as test:
     assert Path(CHROMA_DATA_PATH).resolve().is_relative_to(Path(test))
     assert not any('/api/v2/tenants' in getattr(route, 'path', '') for route in app.routes)
     client = get_vector_db_client()
-    assert client.client.get_settings().is_persistent
+    assert isinstance(client, chroma_native.NativeChromaClient)
+    assert (Path(CHROMA_DATA_PATH) / 'chroma.sqlite3').is_file()
+    assert importlib.util.find_spec('chromadb') is None
+    assert not hasattr(chroma_native.chroma, 'cli')
+    for parameter in ('configuration_json_str', 'schema_str'):
+        try:
+            client._db.create_collection('invalid-settings', **{parameter: '{}'})
+        except TypeError as exc:
+            assert parameter in str(exc)
+        else:
+            raise AssertionError(f'Unexpected Chroma creation parameter {parameter}')
+    assert not client.has_collection('invalid-settings')
+    remote = subprocess.run(
+        [sys.executable, '-c', 'import open_webui.config'],
+        env=dict(os.environ, CHROMA_HTTP_HOST='remote.invalid'),
+        capture_output=True,
+        timeout=60,
+    )
+    assert remote.returncode != 0 and b'cannot connect to CHROMA_HTTP_HOST' in remote.stderr
+
+    sample = 'test-collection'
+    assert client.search(sample, [[1, 0]]) is None
+    assert client.query(sample, {}) is None
+    first = VectorItem(id='a', vector=[1, 0], text='first', metadata={'group': 'x'})
+    second = VectorItem(id='b', vector=[0, 1], text='second', metadata={'group': 'y'})
+    client.insert(sample, [first, second])
+    assert client.has_collection(sample) and sample in client.list_collections()
+    result = client.search(sample, [[1, 0], [0, 1]], limit=2)
+    assert result.ids == [['a', 'b'], ['b', 'a']]
+    assert result.distances == [[1, 0.5], [1, 0.5]]
+    assert client.search(sample, [[0, 1]], filter={'group': 'x'}).ids == [['a']]
+    assert client.query(sample, {'group': {'$in': ['y']}}, limit=1).documents == [['second']]
+    with patch.object(chroma_native, 'GET_PAGE_SIZE', 1):
+        assert sorted(client.get(sample).ids[0]) == ['a', 'b']
+    first.text = 'revised'
+    client.upsert(sample, [first])
+    client.delete(sample, filter={'group': 'y'})
+    client.delete(sample, ids=[])
+    assert client.get(sample).documents == [['revised']]
+    client.delete_collection(sample)
+    assert not client.has_collection(sample)
     model = SentenceTransformer(EMBEDDING_MODEL, local_files_only=True, trust_remote_code=False, device='cpu')
     document = 'The synthetic blue notebook is on the desk.'
     vectors = model.encode([document, 'Where is the blue notebook?']).tolist()
@@ -59,4 +105,6 @@ with tempfile.TemporaryDirectory() as test:
 
     asyncio.run(verify())
     assert client.search('knowledge-test', [vectors[1]], limit=1).ids == [[chunk]]
+    client.reset()
+    assert not client.list_collections()
     print('Offline embeddings, embedded Chroma retrieval and scoped vector removal passed.')

@@ -40,6 +40,7 @@ FRONTEND = [
 ]
 INPUTS = [
     *FRONTEND,
+    'deploy/retention/chroma',
     'deploy/retention/verify_runtime.py',
     'backend/open_webui',
     'backend/start.sh',

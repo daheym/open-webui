@@ -487,13 +487,16 @@ VECTOR_DB = os.getenv('VECTOR_DB', 'pgvector' if USE_SLIM else 'chroma')
 
 # Chroma
 CHROMA_DATA_PATH = f'{DATA_DIR}/vector_db'
+CHROMA_NATIVE_ONLY = os.getenv('CHROMA_NATIVE_ONLY', 'false').lower() == 'true'
 
 if VECTOR_DB == 'chroma' and not USE_SLIM:
-    import chromadb
-
-    CHROMA_TENANT = os.getenv('CHROMA_TENANT', chromadb.DEFAULT_TENANT)
-    CHROMA_DATABASE = os.getenv('CHROMA_DATABASE', chromadb.DEFAULT_DATABASE)
+    CHROMA_TENANT = os.getenv('CHROMA_TENANT', 'default_tenant')
+    CHROMA_DATABASE = os.getenv('CHROMA_DATABASE', 'default_database')
     CHROMA_HTTP_HOST = os.getenv('CHROMA_HTTP_HOST', '')
+    if CHROMA_NATIVE_ONLY and CHROMA_HTTP_HOST:
+        raise ValueError(
+            'The local Chroma build cannot connect to CHROMA_HTTP_HOST. Check the vector store before upgrading.'
+        )
     CHROMA_HTTP_PORT = int(os.getenv('CHROMA_HTTP_PORT', '8000'))
     CHROMA_CLIENT_AUTH_PROVIDER = os.getenv('CHROMA_CLIENT_AUTH_PROVIDER', '')
     CHROMA_CLIENT_AUTH_CREDENTIALS = os.getenv('CHROMA_CLIENT_AUTH_CREDENTIALS', '')

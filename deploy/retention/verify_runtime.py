@@ -1,6 +1,11 @@
 """Fail the serving image build if an excluded native dependency returns."""
 
+import hashlib
+import importlib.util
+import inspect
+import json
 import os
+import shutil
 from pathlib import Path
 
 
@@ -14,8 +19,23 @@ def check_libraries(roots):
                     raise RuntimeError(f'Unexpected runtime library {Path(directory) / name}')
 
 
+def check_chroma():
+    import chromadb_rust_bindings as native
+
+    if importlib.util.find_spec('chromadb') or shutil.which('chroma') or hasattr(native, 'cli'):
+        raise RuntimeError('Unexpected Chroma SDK, server or CLI')
+    parameters = inspect.signature(native.Bindings.create_collection).parameters
+    if set(parameters) != {'self', 'name', 'metadata', 'get_or_create', 'tenant', 'database'}:
+        raise RuntimeError('Review the embedded collection creation API')
+    inventory = json.loads(Path('/usr/local/share/doc/chroma/chroma.cdx.json').read_text())
+    digest = hashlib.sha256(Path(native.__file__).read_bytes()).hexdigest()
+    if inventory['metadata']['component']['hashes'] != [{'alg': 'SHA-256', 'content': digest}]:
+        raise RuntimeError('Chroma inventory does not match the installed binary')
+
+
 if __name__ == '__main__':
     check_libraries(['/usr', '/opt', '/app'])
+    check_chroma()
     # lxml and xmlsec link their own XML parsers. Neither needs Debian libxml2.
     from lxml import etree
     import xmlsec
