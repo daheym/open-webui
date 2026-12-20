@@ -14,6 +14,7 @@ from checks import image_findings
 from diagnostics import compare, parse
 from release import HERE, RELEASE, latest_tag, matching_revision, migration_heads
 from stack import LABEL, Stack, marker, private_network
+from verify_runtime import check_libraries
 
 
 class Diagnostics(unittest.TestCase):
@@ -69,6 +70,18 @@ class Diagnostics(unittest.TestCase):
 
 
 class Deployment(unittest.TestCase):
+    def test_runtime_rejects_mbed_tls_even_in_a_wheel(self):
+        with tempfile.TemporaryDirectory() as root:
+            libs = Path(root) / 'package.libs'
+            libs.mkdir()
+            (libs / 'libssl.so.3').touch()
+            check_libraries([root])
+            for name in ('libmbedtls.so.21', 'libmbedcrypto-1234.so.16', 'libmbedx509.so', 'librist.so.4'):
+                with self.subTest(name=name), self.assertRaises(RuntimeError):
+                    (libs / name).touch()
+                    check_libraries([root])
+                (libs / name).unlink()
+
     def test_numeric_tag_order_and_exclusion_of_preview_builds(self):
         names = ['v0.9.9', 'v0.14.2', 'v0.14.11', 'v0.14.9', 'v1.0.0-rc.1', 'v0.15.0-dev', 'v0.16.0-slim']
         with patch('release.git', return_value='\n'.join(f'hash\trefs/tags/{name}' for name in names)):

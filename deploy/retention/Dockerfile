@@ -125,6 +125,11 @@ COPY --from=frontend /app/backend/requirements-licenses.json /app/backend/
 COPY backend/open_webui/ /app/backend/open_webui/
 COPY backend/start.sh /app/backend/
 COPY package.json CHANGELOG.md /app/
+# Do not let optional runtime installs bring back the Mbed TLS server
+# (CVE-2026-116375). Check shared libraries bundled by wheels as well.
+RUN --network=none --mount=type=bind,source=deploy/retention/verify_runtime.py,target=/tmp/verify_runtime.py \
+    printf '%s\n' 'Package: libmbedtls* libmbedcrypto* libmbedx509* librist*' 'Pin: version *' 'Pin-Priority: -1' \
+        > /etc/apt/preferences.d/local-media && python -B /tmp/verify_runtime.py
 ARG SOURCE_HASH
 ARG SOURCE_REVISION
 ARG UPSTREAM_COMMIT
