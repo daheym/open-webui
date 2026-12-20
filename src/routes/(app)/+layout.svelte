@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { hasSession, getAccessToken } from '$lib/stores/session';
+	import { visibleGroupChats } from '$lib/stores/chatList';
 	import { toast } from 'svelte-sonner';
 	import { onMount, tick, getContext, setContext } from 'svelte';
 	import type { AppLayoutContext } from '$lib/types';
@@ -327,8 +328,9 @@
 	const navigateChat = async (direction: -1 | 1) => {
 		if (!$chats?.length) return;
 
-		const currentIndex = $chats.findIndex((chat) => chat.id === $chatId);
-		const nextChat = currentIndex === -1 ? $chats[0] : $chats[currentIndex + direction];
+		const rows = $chats.flatMap(visibleGroupChats);
+		const currentIndex = rows.findIndex((chat) => chat.id === $chatId);
+		const nextChat = currentIndex === -1 ? rows[0] : rows[currentIndex + direction];
 
 		if (nextChat) {
 			await goto(`/c/${nextChat.id}`);

@@ -47,6 +47,8 @@
 		setChatActive,
 		setChatReadAt,
 		setChatRetentionProtected,
+		type ChatListItem,
+		chatRowKey,
 		chatListView,
 		setChatListView
 	} from '$lib/stores/chatList';
@@ -106,6 +108,7 @@
 	import { inboxCount } from '$lib/stores/inbox';
 	import UserMenu from './Sidebar/UserMenu.svelte';
 	import ChatItem from './Sidebar/ChatItem.svelte';
+	import AutomationChatGroup from './Sidebar/AutomationChatGroup.svelte';
 	import Spinner from '../common/Spinner.svelte';
 	import Loader from '../common/Loader.svelte';
 	import NewFolderAlt from '../icons/NewFolderAlt.svelte';
@@ -164,7 +167,7 @@
 	let closeSidebarButton: HTMLButtonElement;
 	let shiftKey = false;
 
-	let selectedChatId = null;
+	let selectedChatId: string | null = null;
 	const selectedChatIds = writable(new Set<string>());
 	const selectionBusy = writable(false);
 	let selectionAnchor: string | null = null;
@@ -405,6 +408,14 @@
 			choices: [
 				{ value: 'updated_at', label: $i18n.t('Last activity') },
 				{ value: 'created_at', label: $i18n.t('Created') }
+			]
+		},
+		{
+			label: $i18n.t('Group by'),
+			key: 'groupBy',
+			choices: [
+				{ value: 'none', label: $i18n.t('None') },
+				{ value: 'automation', label: $i18n.t('Automation') }
 			]
 		}
 	] as const;
@@ -1349,6 +1360,37 @@
 
 	const isWindows = /Windows/i.test(navigator.userAgent);
 </script>
+
+{#snippet chatRow(chat: ChatListItem, displayTitle?: string)}
+	<ChatItem
+		{displayTitle}
+		id={chat.id}
+		title={chat.title}
+		createdAt={chat.created_at}
+		updatedAt={chat.updated_at}
+		lastReadAt={chat.last_read_at}
+		archived={chat.archived === true}
+		retentionProtected={chat.retention_protected === true}
+		active={chat.active ?? false}
+		pendingApproval={chat.pending_approval ?? false}
+		{shiftKey}
+		selected={selectedChatId === chat.id}
+		on:select={() => {
+			selectedChatId = chat.id;
+		}}
+		on:unselect={() => {
+			selectedChatId = null;
+		}}
+		on:change={async () => {
+			initChatList();
+		}}
+		onReadStateChange={applyChatReadState}
+		on:tag={(e) => {
+			const { type, name } = e.detail;
+			tagEventHandler(type, name, chat.id);
+		}}
+	/>
+{/snippet}
 
 <!-- Which sections show; in every section's ⋯ menu and the user menu, the way back once all are hidden. -->
 {#snippet sectionChecklist()}
@@ -2418,7 +2460,7 @@
 											<div class="pt-1.5">
 												{#if $chats}
 													<div role="list">
-														{#each $chats as chat, idx (`chat-${chat?.id ?? idx}`)}
+														{#each $chats as chat, idx (chatRowKey(chat))}
 															<div role="listitem">
 																{#if idx === 0 || (idx > 0 && chat.time_range !== $chats[idx - 1].time_range)}
 																	<h3
@@ -2449,34 +2491,15 @@
 																	</h3>
 																{/if}
 
-																<ChatItem
-																	className=""
-																	id={chat.id}
-																	title={chat.title}
-																	createdAt={chat.created_at}
-																	updatedAt={chat.updated_at}
-																	lastReadAt={chat.last_read_at}
-																	archived={chat.archived === true}
-																	retentionProtected={chat.retention_protected === true}
-																	active={chat.active ?? false}
-																	pendingApproval={chat.pending_approval ?? false}
-																	{shiftKey}
-																	selected={selectedChatId === chat.id}
-																	on:select={() => {
-																		selectedChatId = chat.id;
-																	}}
-																	on:unselect={() => {
-																		selectedChatId = null;
-																	}}
-																	on:change={async () => {
-																		initChatList();
-																	}}
-																	onReadStateChange={applyChatReadState}
-																	on:tag={(e) => {
-																		const { type, name } = e.detail;
-																		tagEventHandler(type, name, chat.id);
-																	}}
-																/>
+																{#if chat.automation_group}
+																	<AutomationChatGroup
+																		first={chat}
+																		group={chat.automation_group}
+																		{chatRow}
+																	/>
+																{:else}
+																	{@render chatRow(chat)}
+																{/if}
 															</div>
 														{/each}
 													</div>

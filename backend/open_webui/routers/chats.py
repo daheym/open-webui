@@ -402,35 +402,26 @@ async def get_session_user_chat_list(
     sort_by: str = 'updated_at',
     sort_dir: str = 'desc',
     status: Literal['active', 'archived', 'all'] = 'active',
+    group_automations: bool = False,
+    automation_id: str | None = None,
     db: AsyncSession = Depends(get_async_session),
 ):
     try:
-        if page is not None:
-            # Page size; a caller may ask for fewer, never more.
-            limit = min(limit or 60, 60)
-            skip = (page - 1) * limit
-
-            chats = await Chats.get_chat_title_id_list_by_user_id(
-                user.id,
-                include_folders=include_folders,
-                include_pinned=include_pinned,
-                sort_by=sort_by,
-                sort_dir=sort_dir,
-                skip=skip,
-                limit=limit,
-                status=status,
-                db=db,
-            )
-        else:
-            chats = await Chats.get_chat_title_id_list_by_user_id(
-                user.id,
-                include_folders=include_folders,
-                include_pinned=include_pinned,
-                sort_by=sort_by,
-                sort_dir=sort_dir,
-                status=status,
-                db=db,
-            )
+        # Page size; a caller may ask for fewer, never more.
+        page_size = min(limit or 60, 60)
+        chats = await Chats.get_chat_title_id_list_by_user_id(
+            user.id,
+            include_folders=include_folders,
+            include_pinned=include_pinned,
+            sort_by=sort_by,
+            sort_dir=sort_dir,
+            skip=(page - 1) * page_size if page is not None else None,
+            limit=page_size if page is not None else None,
+            status=status,
+            group_automations=group_automations,
+            automation_id=automation_id,
+            db=db,
+        )
         return await add_active_state_to_chat_list(request, chats, db=db)
     except Exception as e:
         log.exception(e)

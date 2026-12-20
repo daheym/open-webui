@@ -290,6 +290,67 @@ def check_chat(browser, origin, password):
     print('Browser sign-in, model selection, streaming and saved chat reload passed.', flush=True)
 
 
+def check_automation_chats(browser, origin, password):
+    page, errors = sign_in(browser, origin, password)
+    name = 'Daily report'
+    response = page.request.post(
+        '/api/v1/automations/create',
+        headers={'Origin': origin},
+        data={
+            'name': name,
+            'is_active': False,
+            'data': {
+                'triggers': [{'type': 'schedule', 'rrule': 'FREQ=DAILY;BYHOUR=8;BYMINUTE=0'}],
+                'action': {'type': 'prompt', 'model_id': MODEL, 'prompt': 'Daily report fixture'},
+            },
+        },
+    )
+    assert response.ok, response.text()
+    path = '/api/v1/automations/' + response.json()['id']
+    # Run the scheduled action on demand so the test never waits for the clock.
+    for _ in range(2):
+        assert page.request.post(path + '/run', headers={'Origin': origin}).ok
+    for _ in range(100):
+        runs = page.request.get(path + '/runs').json()
+        if len(runs) == 2:
+            break
+        time.sleep(0.1)
+    assert len(runs) == 2 and all(run['status'] == 'success' for run in runs), runs
+
+    def group_by(choice):
+        heading = page.locator('#sidebar-chats-button')
+        heading.hover()
+        heading.locator('xpath=../..').get_by_role('button', name='More').click()
+        page.get_by_role('menuitem', name='Group by').click()
+        page.get_by_role('menuitemradio', name=choice, exact=True).click()
+
+    page.evaluate("localStorage.setItem('sidebar', 'true')")
+    page.reload(wait_until='domcontentloaded')
+    separate = page.locator('#sidebar').get_by_role('link', name=name, exact=True)
+    expect(separate).to_have_count(2)
+    group_by('Automation')
+    group = page.locator('#sidebar').get_by_role('button', name='Automation ' + name)
+    expect(group).to_have_attribute('aria-expanded', 'false')
+    expect(group).to_contain_text('2')
+    expect(separate).to_have_count(0)
+    page.reload(wait_until='domcontentloaded')
+    group.press('Enter')
+    members = page.locator('#sidebar').get_by_role('list', name=name)
+    expect(members.get_by_role('link')).to_have_count(2)
+    assert len(set(members.get_by_role('link').all_inner_texts())) == 2
+    for run in runs:
+        expect(members.locator(f'a[href="/c/{run["chat_id"]}"]')).to_be_visible()
+    members.get_by_role('link').last.click()
+    expect(page.get_by_text('Daily report fixture', exact=True).first).to_be_visible()
+    group.click()
+    expect(members).to_have_count(0)
+    group_by('None')
+    expect(separate).to_have_count(2)
+    assert not errors, errors[:2]
+    page.context.close()
+    print('Automation chat grouping, reload, keyboard expansion and individual chats passed.', flush=True)
+
+
 def check_context_window(browser, origin, password):
     page, errors = sign_in(browser, origin, password)
     meter = page.locator('[data-context-window]')
@@ -549,6 +610,7 @@ def run():
             print('Cookie renewal after restart, retention history and sign-out passed.', flush=True)
             check_chat(browser, origin, password)
             check_context_window(browser, origin, password)
+            check_automation_chats(browser, origin, password)
             # Reuse the same database through a second listener, as the Docker profiles do.
             use_request_origin(root / 'test.db')
             check_http_stream(browser, origin.replace('127.0.0.1', 'retention.test'), password, polling=False)

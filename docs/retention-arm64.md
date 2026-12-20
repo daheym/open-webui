@@ -60,6 +60,21 @@ old backend. The login protocols differ. Before running `make fork-up`,
 the trial** as described below. Startup migrates the existing volume. Use a
 freshly restored snapshot for any rollback to the old image.
 
+## Group scheduled chats
+
+Open **…** beside **Chats** in the sidebar and choose **Group by → Automation**.
+The browser remembers the choice. Choose **None** to see separate rows again.
+
+An automation with two or more matching chats gets one row with a clock and
+a chat count. Expand it to open individual chats by creation date and time.
+Use **Show more** for older results. The status filter and sort order apply
+both to the group and its contents. Pinned chats, folders and search results
+keep their existing layout.
+
+Grouping works with saved and future chats. Each chat keeps its own history,
+retention protection and menu. An automation that continues a single chat
+still has just one entry.
+
 ## Everyday development
 
 | Command                               | Use                                                                                                                                                                                   |

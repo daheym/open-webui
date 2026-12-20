@@ -17,14 +17,14 @@ from open_webui.env import ENABLE_ADMIN_CHAT_ACCESS
 from open_webui.models.comments import delete_resource_comments
 from open_webui.internal.db import Base, JSONField, get_async_db, get_async_db_context, strip_nul_from_json
 from open_webui.models.access_grants import AccessGrants
-from open_webui.models.automations import AutomationRun
+from open_webui.models.automations import Automation, AutomationRun
 from open_webui.models.chat_messages import ChatMessage, ChatMessages
 from open_webui.models.folders import Folders
 from open_webui.models.tags import Tags, delete_resource_tags, get_tag_id, resource_tag_filter
 from open_webui.runs import has_active_runs
 from open_webui.utils.misc import get_output_text, sanitize_data_for_db, sanitize_text_for_db
 from open_webui.utils.session_records import has_pending_tool_approval
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import (
     JSON,
     BigInteger,
@@ -373,6 +373,13 @@ class ChatAccessResponse(ChatResponse):
     stream_sequences: dict[str, int] | None = None
 
 
+class AutomationChatGroup(BaseModel):
+    id: str
+    name: str
+    count: int
+    unread_count: int
+
+
 class ChatTitleIdResponse(BaseModel):
     id: str
     title: str
@@ -384,6 +391,7 @@ class ChatTitleIdResponse(BaseModel):
     pending_approval: bool = False
     archived: bool = False
     retention_protected: bool = False
+    automation_group: AutomationChatGroup | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class SharedChatResponse(BaseModel):
@@ -1767,6 +1775,9 @@ class ChatTable:
         skip: int | None = None,
         limit: int | None = None,
         db: AsyncSession | None = None,
+        *,
+        group_automations: bool = False,
+        automation_id: str | None = None,
     ) -> list[ChatTitleIdResponse]:
         async with get_async_db_context(db) as session:
             stmt = select(
@@ -1791,30 +1802,52 @@ class ChatTable:
             elif status != 'all':
                 stmt = stmt.filter_by(archived=False)
 
-            stmt = stmt.order_by(*chat_list_order(sort_by, sort_dir))
+            order = chat_list_order(sort_by, sort_dir)
+            source = Chat.meta['automation_id'].as_string().cast(String)
+            if automation_id is not None:
+                # Expanding a group uses the same visibility, status and ordering as the main list.
+                stmt = stmt.where(source == automation_id)
+            elif group_automations:
+                # Rank only automation chats, after filtering and before pagination. Ordinary
+                # chats have no matching row and keep their own positions in the list.
+                unread = case((Chat.updated_at > func.coalesce(Chat.last_read_at, 0), 1), else_=0)
+                runs = (
+                    stmt.with_only_columns(
+                        Chat.id,
+                        source.label('automation_id'),
+                        func.row_number().over(partition_by=source, order_by=order).label('position'),
+                        func.count().over(partition_by=source).label('chat_count'),
+                        func.sum(unread).over(partition_by=source).label('unread_count'),
+                    )
+                    .where(source != '')
+                    .subquery()
+                )
+                stmt = (
+                    stmt.outerjoin(runs, runs.c.id == Chat.id)
+                    .outerjoin(Automation, and_(Automation.id == runs.c.automation_id, Automation.user_id == user_id))
+                    .where(or_(runs.c.position.is_(None), runs.c.position == 1))
+                    .add_columns(runs.c.automation_id, runs.c.chat_count, runs.c.unread_count, Automation.name)
+                )
+
+            stmt = stmt.order_by(*order)
 
             if skip:
                 stmt = stmt.offset(skip)
             if limit:
                 stmt = stmt.limit(limit)
 
-            result = await session.execute(stmt)
-            all_chats = result.all()
-
-            return [
-                ChatTitleIdResponse.model_validate(
-                    {
-                        'id': chat[0],
-                        'title': chat[1],
-                        'updated_at': chat[2],
-                        'created_at': chat[3],
-                        'retention_protected': chat.retention_protected,
-                        'last_read_at': chat[4],
-                        'archived': bool(chat[5]),
-                    }
-                )
-                for chat in all_chats
-            ]
+            chats = []
+            for row in (await session.execute(stmt)).mappings():
+                chat = ChatTitleIdResponse.model_validate({**row, 'archived': bool(row.archived)})
+                if (row.get('chat_count') or 0) > 1:
+                    chat.automation_group = AutomationChatGroup(
+                        id=row.automation_id,
+                        name=row.name or chat.title,
+                        count=row.chat_count,
+                        unread_count=row.unread_count,
+                    )
+                chats.append(chat)
+            return chats
 
     async def get_chat_list_by_chat_ids(
         self,

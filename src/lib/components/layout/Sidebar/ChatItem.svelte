@@ -102,7 +102,9 @@
 	export let className = '';
 
 	export let id;
-	export let title;
+	export let title: string = '';
+	/** A run's timestamp can distinguish identical titles without changing the saved title. */
+	export let displayTitle: string | undefined = undefined;
 	/** The folder the chat is in, when it is listed under one. */
 	export let folderId: string | null = null;
 	export let createdAt: number | null = null;
@@ -680,7 +682,7 @@
 				? 'font-normal text-base-800 dark:text-base-200'
 				: ''}"
 		>
-			{title}
+			{displayTitle ?? title}
 		</div>
 	</div>
 
@@ -693,7 +695,7 @@
 	{/if}
 
 	<!-- Time ago indicator -->
-	{#if (updatedAt ?? createdAt) && !showInlineActions && !($mobile && (!readonly || canRename))}
+	{#if !displayTitle && (updatedAt ?? createdAt) && !showInlineActions && !($mobile && (!readonly || canRename))}
 		<div
 			class="shrink-0 self-center text-[0.625rem] text-base-400 dark:text-base-500 ps-2"
 			aria-hidden="true"
@@ -839,7 +841,7 @@
 				<a
 					class="flex min-w-0 flex-1 items-center"
 					href="/c/{id}"
-					aria-label={chatTitle || title}
+					aria-label={displayTitle ?? (chatTitle || title)}
 					aria-current={id === $chatId ? 'page' : undefined}
 					on:click={selectChatHandler}
 					draggable="false"
@@ -869,7 +871,7 @@
 						class="flex min-w-0 flex-1 -my-1.5 py-1.5 items-center"
 						href="/c/{id}"
 						data-sveltekit-keepfocus
-						aria-label={chatTitle || title}
+						aria-label={displayTitle ?? (chatTitle || title)}
 						aria-current={id === $chatId ? 'page' : undefined}
 						onpointerdown={pressChatHandler}
 						onclick={selectChatHandler}

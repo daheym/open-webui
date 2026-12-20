@@ -210,6 +210,8 @@ export const getChatList = async (
 	view: {
 		sortBy?: 'updated_at' | 'created_at';
 		status?: 'active' | 'archived' | 'all';
+		groupBy?: 'none' | 'automation';
+		automationId?: string;
 		limit?: number;
 	} = {}
 ) => {
@@ -230,6 +232,12 @@ export const getChatList = async (
 
 	if (view.status) {
 		searchParams.append('status', view.status);
+	}
+
+	if (view.automationId) {
+		searchParams.set('automation_id', view.automationId);
+	} else if (view.groupBy === 'automation') {
+		searchParams.set('group_automations', 'true');
 	}
 
 	if (include_folders) {

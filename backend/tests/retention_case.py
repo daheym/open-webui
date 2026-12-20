@@ -67,8 +67,9 @@ if os.getenv('TEST_POSTGRES'):
     os.environ['DATABASE_URL'] = 'postgresql://postgres@/postgres?host=' + quote(str(root), safe='')
 
 from open_webui.internal.db import AsyncSessionLocal as Session
-from open_webui.internal.db import async_engine
+from open_webui.internal.db import async_engine, get_async_session
 from open_webui.main import app
+from open_webui.models.automations import Automation
 from open_webui.models.chat_messages import ChatMessage
 from open_webui.models.chats import Chat, ChatFile
 from open_webui.models.files import File
@@ -118,6 +119,89 @@ class ContextWindowTests(unittest.IsolatedAsyncioTestCase):
             result = await compaction.compact_chat_branch(None, None, None, 'model', {})
             self.assertFalse(result['compacted'])
             self.assertEqual(result['reason'], 'disabled')
+
+
+class AutomationChatTests(unittest.IsolatedAsyncioTestCase):
+    async def test_group_before_paging_and_expand_only_visible_chats(self):
+        user = SimpleNamespace(role='user', id=uid(), archived_at=None)
+        source, other = uid(), uid()
+
+        def chat(created, automation=source, **kwargs):
+            meta = {'automation_id': automation} if automation else {}
+            return Chat(
+                id=uid(),
+                user_id=kwargs.pop('user_id', user.id),
+                title=kwargs.pop('title', 'Report'),
+                chat={},
+                meta={**meta, **kwargs.pop('meta', {})},
+                created_at=created,
+                updated_at=kwargs.pop('updated_at', created),
+                **kwargs,
+            )
+
+        first = chat(1, updated_at=6, title='Renamed', last_read_at=6)
+        second = chat(4, retention_protected=True)
+        manual = chat(3, None)
+        single = chat(2, other)
+        archived = chat(5, archived=True)
+        self.addAsyncCleanup(async_engine.dispose)
+        async with (
+            Session() as db,
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client,
+        ):
+            db.add_all(
+                [
+                    Automation(id=source, user_id=user.id, name='Report', data={}, created_at=1, updated_at=1),
+                    first,
+                    second,
+                    manual,
+                    single,
+                    archived,
+                    chat(7, pinned=True),
+                    chat(8, folder_id=uid()),
+                    chat(9, meta={'internal': True}),
+                    chat(10, user_id=uid()),
+                ]
+            )
+            await db.flush()
+
+            async def listing(**params):
+                result = await client.get('/api/v1/chats/', params=params)
+                self.assertEqual(result.status_code, 200, result.text)
+                return result.json()
+
+            with patch.dict(app.dependency_overrides, {get_current_user: lambda: user, get_async_session: lambda: db}):
+                flat = await listing()
+                self.assertEqual([row['id'] for row in flat], [first.id, second.id, manual.id, single.id])
+                self.assertTrue(all('automation_group' not in row for row in flat))
+
+                grouped = await listing(group_automations=True, page=1, limit=2)
+                self.assertEqual([row['id'] for row in grouped], [first.id, manual.id])
+                self.assertEqual(
+                    grouped[0]['automation_group'], {'id': source, 'name': 'Report', 'count': 2, 'unread_count': 1}
+                )
+                self.assertEqual(await listing(group_automations=True, page=2, limit=2), [flat[-1]])
+                self.assertEqual(await listing(automation_id=source, page=2, limit=1), [flat[1]])
+                self.assertTrue(flat[1]['retention_protected'])
+
+                created = await listing(group_automations=True, sort_by='created_at', status='all')
+                self.assertEqual(created[0]['id'], archived.id)
+                self.assertEqual(created[0]['automation_group']['count'], 3)
+                children = await listing(automation_id=source, sort_by='created_at', status='all')
+                self.assertEqual([row['id'] for row in children], [archived.id, second.id, first.id])
+                self.assertEqual(await listing(group_automations=True, status='archived'), [children[0]])
+
+                # Imported metadata can point to an automation the owner cannot see.
+                # Fall back to the chat title and keep same-named groups distinct.
+                db.add(Automation(id=other, user_id=uid(), name='Private', data={}, created_at=1, updated_at=1))
+                tied = chat(2, other)
+                db.add(tied)
+                await db.flush()
+                rows = await listing(group_automations=True)
+                self.assertEqual([row['id'] for row in rows], [first.id, manual.id, min(single.id, tied.id)])
+                self.assertEqual(
+                    rows[-1]['automation_group'], {'id': other, 'name': 'Report', 'count': 2, 'unread_count': 2}
+                )
 
 
 class BatchTests(unittest.IsolatedAsyncioTestCase):
