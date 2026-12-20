@@ -308,13 +308,10 @@
 				// Measure all labels together so separate controls cannot compete for the same space.
 				for (const label of labels) label.style.display = '';
 				if (directoryControl) directoryControl.style.display = '';
-				const labelsOverflow = controls.scrollWidth > controls.clientWidth;
-				if (labelsOverflow) {
+				machineControlsInMenu = controls.scrollWidth > controls.clientWidth;
+				if (machineControlsInMenu) {
 					for (const label of labels) label.style.display = 'none';
-				}
-				machineControlsInMenu = labelsOverflow && controls.scrollWidth > controls.clientWidth;
-				if (machineControlsInMenu && directoryControl) {
-					directoryControl.style.display = 'none';
+					if (directoryControl) directoryControl.style.display = 'none';
 				}
 			});
 		};
@@ -3125,11 +3122,7 @@
 										/>
 									{/if}
 									{#if $models !== null}
-										<div
-											class="flex min-w-0 {showMachineSelector
-												? 'max-w-[7.5rem]'
-												: 'max-w-[10rem]'} items-center sm:max-w-[13rem]"
-										>
+										<div class="flex min-w-0 max-w-[10rem] items-center sm:max-w-[13rem]">
 											<ModelSelector
 												bind:this={modelSelector}
 												multipleEnabled={multipleModels}

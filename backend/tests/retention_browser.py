@@ -1,6 +1,7 @@
 """Standalone browser acceptance test. Requires a built frontend and Chromium."""
 
 import os
+import re
 import secrets
 import shutil
 import socket
@@ -339,7 +340,10 @@ def check_automation_chats(browser, origin, password):
     expect(members.get_by_role('link')).to_have_count(2)
     assert len(set(members.get_by_role('link').all_inner_texts())) == 2
     for run in runs:
-        expect(members.locator(f'a[href="/c/{run["chat_id"]}"]')).to_be_visible()
+        link = members.locator(f'a[href="/c/{run["chat_id"]}"]')
+        expect(link).to_be_visible()
+        expect(link).to_have_accessible_name(re.compile(r'\d+:\d{2}'))
+        expect(link).to_have_accessible_description(re.compile(r'.+ ago'))
     members.get_by_role('link').last.click()
     expect(page.get_by_text('Daily report fixture', exact=True).first).to_be_visible()
     group.click()

@@ -82,13 +82,13 @@ class Deployment(unittest.TestCase):
 
     def test_smoke_checks_the_running_fork_schema(self):
         stack = Stack('unused')
-        for base, head, protocol in [
-            ('UPSTREAM_COMMIT', 'FORK_HEAD', 'browser'),
-            ('PREVIOUS_COMMIT', 'PREVIOUS_FORK_HEAD', 'legacy'),
+        for base, head in [
+            ('UPSTREAM_COMMIT', 'FORK_HEAD'),
+            ('PREVIOUS_COMMIT', 'PREVIOUS_FORK_HEAD'),
         ]:
             with patch.object(stack, 'running_base', return_value=RELEASE[base]), patch.object(stack, 'script') as run:
                 stack.smoke('')
-                run.assert_called_once_with('smoke.py', '', protocol, expected_head=RELEASE[head])
+                run.assert_called_once_with('smoke.py', '', expected_head=RELEASE[head])
         with patch.object(stack, 'running_base', return_value=None), self.assertRaises(RuntimeError):
             stack.smoke('')
 

@@ -245,8 +245,7 @@ class Stack:
             tag = RELEASE['UPSTREAM_TAG']
             head = RELEASE['FORK_HEAD']
         print(f'Checking the running {tag} fork at migration {head}', flush=True)
-        protocol = 'browser' if base == RELEASE['UPSTREAM_COMMIT'] else 'legacy'
-        self.script('smoke.py', model, protocol, expected_head=head)
+        self.script('smoke.py', model, expected_head=head)
 
     def script(self, script, *args, expected_head=None):
         self.compose(
