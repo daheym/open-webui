@@ -40,24 +40,30 @@ export function compactionPercent(value: unknown) {
 	return percent && percent <= 100 ? percent : null;
 }
 
+export function compactionDefaults(features: unknown) {
+	const config = record(features);
+	const tokens = tokenLimit(config.context_compaction_token_threshold);
+	const percent = tokenLimit(config.context_compaction_threshold_percentage);
+	return {
+		tokens,
+		percent: percent && percent <= 100 ? percent : null,
+		cap: tokenLimit(config.context_compaction_token_cap) ?? tokens
+	};
+}
+
 // Match the server's trigger. A personal display limit only affects the meter.
 export function compactionThreshold(
 	override: unknown,
 	window: ModelWindow | undefined,
 	features: unknown
 ) {
-	const config = record(features);
-	const fallback = tokenLimit(config.context_compaction_token_threshold);
-	const cap = tokenLimit(config.context_compaction_token_cap) ?? fallback;
-	const percent =
-		compactionPercent(override) ?? tokenLimit(config.context_compaction_threshold_percentage);
+	const defaults = compactionDefaults(features);
+	const percent = compactionPercent(override) ?? defaults.percent;
 	const limit = window?.detected;
 	const threshold =
 		tokenLimit(override) ??
-		(percent && percent <= 100 && limit
-			? Math.max(1, Math.floor((limit * percent) / 100))
-			: fallback);
-	return threshold && cap ? Math.min(threshold, cap) : threshold;
+		(percent && limit ? Math.max(1, Math.floor((limit * percent) / 100)) : defaults.tokens);
+	return threshold && defaults.cap ? Math.min(threshold, defaults.cap) : threshold;
 }
 
 export function contextPreferences(settings?: ContextSettings | null) {

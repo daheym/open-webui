@@ -9,7 +9,11 @@
 	import { getContext } from 'svelte';
 	import type { Writable } from 'svelte/store';
 	import { config } from '$lib/stores';
-	import { compactionPercent, manualCompactionOnly } from '$lib/utils/contextWindow';
+	import {
+		compactionDefaults,
+		compactionPercent,
+		manualCompactionOnly
+	} from '$lib/utils/contextWindow';
 	import { contextLabels } from '$lib/i18n/contextWindow';
 	import SettingsSelect from '$lib/components/common/SettingsSelect.svelte';
 
@@ -597,6 +601,7 @@
 
 	{#if admin && $config?.features?.enable_context_compaction && !manualCompactionOnly($config?.features)}
 		{@const label = contextLabels($i18n)}
+		{@const defaults = compactionDefaults($config?.features)}
 		{@const threshold = params?.compact_token_threshold}
 		{@const percent = compactionPercent(threshold)}
 		{@const name = $i18n.t('settings.personal.general.parameters.contextCompactionThreshold.label')}
@@ -618,9 +623,9 @@
 							setParam(
 								'compact_token_threshold',
 								mode === 'percent'
-									? `${$config?.features?.context_compaction_threshold_percentage ?? 80}%`
+									? `${defaults.percent ?? 80}%`
 									: mode === 'tokens'
-										? ($config?.features?.context_compaction_token_threshold ?? 80000)
+										? (defaults.tokens ?? 80000)
 										: null
 							);
 						}}
