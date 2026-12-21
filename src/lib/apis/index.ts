@@ -1376,5 +1376,7 @@ export interface ModelControl {
 }
 
 export interface ModelParams {
+	compact_token_threshold?: number | string;
+	num_ctx?: number;
 	model_controls?: Record<string, ModelControl>;
 }

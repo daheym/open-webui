@@ -39,7 +39,7 @@ def local_model():
 
 
 @contextmanager
-def isolated_server(root, model_url, listener=None, *, polling=False):
+def isolated_server(root, model_url, listener=None, *, polling=False, manual_only=True):
     # A restart or second worker uses the same signing key as the first worker.
     secret = root / '.test-key'
     if not secret.exists():
@@ -69,7 +69,7 @@ def isolated_server(root, model_url, listener=None, *, polling=False):
             OPENAI_API_KEY='synthetic',
             ENABLE_OLLAMA_API='false',
             ENABLE_CONTEXT_COMPACTION='true',
-            CONTEXT_COMPACTION_MANUAL_ONLY='true',
+            CONTEXT_COMPACTION_MANUAL_ONLY=str(manual_only).lower(),
             # Deliberately cross this threshold in an ordinary two-turn chat.
             CONTEXT_COMPACTION_TOKEN_THRESHOLD='5',
             VECTOR_DB='chroma',
@@ -470,6 +470,67 @@ def check_context_window(browser, origin, password):
     print('Context window, warning, draft, display preferences and manual-only compaction passed.', flush=True)
 
 
+def check_automatic_compaction(browser, origin, password):
+    page, errors = sign_in(browser, origin, password)
+    page.goto('/settings/admin/features')
+    unit = page.get_by_role('combobox', name='Automatic compaction')
+    expect(unit).to_have_value('tokens', timeout=30000)
+    unit.select_option('percent')
+    page.get_by_label('Window usage (%)').fill('60')
+    page.get_by_label('Token Cap', exact=True).fill('100000')
+    page.get_by_role('button', name='Save', exact=True).click()
+    confirm = page.get_by_role('dialog', name='Unsaved changes')
+    with page.expect_response('**/api/v1/chats/config') as saved:
+        confirm.get_by_role('button', name='Save', exact=True).click()
+    config = saved.value.json()
+    key = 'CONTEXT_COMPACTION_THRESHOLD_PERCENTAGE'
+    assert config.pop(key) == 60
+
+    # Older clients omit the optional field. Explicit null switches back to fixed tokens.
+    def save_config(data):
+        return page.request.post('/api/v1/chats/config', headers={'Origin': origin}, data=data)
+
+    assert save_config({**config, key: 101}).status == 422
+    assert save_config(config).json()[key] == 60
+    page.reload()
+    expect(unit).to_have_value('percent', timeout=30000)
+    expect(page.get_by_label('Fallback threshold (tokens)')).to_have_value('5')
+
+    preset = {'id': 'compact-test', 'name': 'Compact test', 'base_model_id': MODEL, 'params': {}, 'meta': {}}
+    assert page.request.post('/api/v1/models/create', headers={'Origin': origin}, data=preset).ok
+    page.goto('/workspace/models/edit?id=compact-test')
+    page.get_by_text('Advanced Params', exact=True).click()
+    unit = page.get_by_role('combobox', name='Context Compaction Threshold')
+    expect(unit).to_have_value('default')
+    unit.select_option('tokens')
+    expect(page.get_by_role('spinbutton', name='Context Compaction Threshold')).to_be_visible()
+    unit.select_option('percent')
+    page.get_by_label('Window usage (%)').fill('1')
+    with page.expect_response('**/models/model/update*') as update:
+        page.get_by_role('button', name='Save & Update').click()
+    assert update.value.json()['params']['compact_token_threshold'] == '1%'
+
+    page.goto('/?models=compact-test')
+    expect(page.locator('#model-selector-model-button')).to_contain_text('Compact test', timeout=30000)
+    with patch('retention_model.USAGE', {'prompt_tokens': 1400, 'completion_tokens': 20, 'total_tokens': 1420}):
+        for turn in (1, 2):
+            editor = page.locator('#chat-input')
+            editor.fill(f'Automatic summary test {turn}')
+            editor.press('Enter')
+            expect(page.locator('[data-context-compact]')).to_be_enabled(timeout=30000)
+            expect(page.get_by_text(ANSWER, exact=True)).to_have_count(turn, timeout=30000)
+    page.locator('[data-context-window]').click()
+    expect(page.get_by_text(f'{WINDOW // 100:,}', exact=True)).to_be_visible()
+    chat_id = page.url.split('/c/')[1].split('?')[0]
+    saved_chat = page.request.get('/api/v1/chats/' + chat_id).json()
+    assert saved_chat['context_usage']['threshold'] == WINDOW // 100
+    assert any(m.get('contextSummary') for m in saved_chat['chat']['history']['messages'].values())
+    assert save_config({**config, key: None}).json()[key] is None
+    assert not errors, errors[:2]
+    page.context.close()
+    print('Global and per-model compaction controls, automatic summary and meter passed.', flush=True)
+
+
 def check_interrupted_refresh(page):
     # Upstream #36703. Stop a second tab before it sends its request so it
     # cannot rotate the cookie. A closed tab must release its storage lock.
@@ -618,8 +679,9 @@ def run():
             # Reuse the same database through a second listener, as the Docker profiles do.
             use_request_origin(root / 'test.db')
             check_http_stream(browser, origin.replace('127.0.0.1', 'retention.test'), password, polling=False)
-        with isolated_server(root, model_url, polling=True) as origin:
+        with isolated_server(root, model_url, polling=True, manual_only=False) as origin:
             check_http_stream(browser, origin, password, polling=True)
+            check_automatic_compaction(browser, origin.replace('retention.test', '127.0.0.1'), password)
         browser.close()
 
 

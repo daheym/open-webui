@@ -26,9 +26,12 @@
 	export let saveHandler: () => void;
 
 	const i18n: any = getContext('i18n');
+	$: contextLabel = contextLabels($i18n);
+	$: tokenThresholdDescription = $i18n.t('settings.admin.interface.tokenThreshold.description');
 
 	let adminConfig: any = null;
 	let chatConfig: any = null;
+	let relative = false;
 	let toolSearchAlwaysLoaded = '';
 	let defaultDecisionsPrompt = '';
 	let defaultPermissionsPrompt = '';
@@ -48,6 +51,7 @@
 		defaultPermissionsPrompt = DEFAULT_TOOL_PERMISSIONS_AUTO_PROMPT;
 		toolSearchEmbeddingModel = TOOL_SEARCH_EMBEDDING_MODEL;
 		chatConfig = settings;
+		relative = chatConfig.CONTEXT_COMPACTION_THRESHOLD_PERCENTAGE != null;
 	};
 	let saving = false;
 
@@ -103,6 +107,7 @@
 		ENABLE_CONTEXT_COMPACTION: $i18n.t('settings.admin.interface.contextCompaction.label'),
 		CONTEXT_COMPACTION_MODEL: $i18n.t('settings.admin.interface.contextCompactionModel.label'),
 		CONTEXT_COMPACTION_TOKEN_THRESHOLD: $i18n.t('settings.admin.interface.tokenThreshold.label'),
+		CONTEXT_COMPACTION_THRESHOLD_PERCENTAGE: contextLabel('percentage'),
 		CONTEXT_COMPACTION_TOKEN_CAP: $i18n.t('settings.admin.interface.tokenCap.label'),
 		CONTEXT_COMPACTION_RETENTION_PERCENTAGE: $i18n.t(
 			'settings.admin.interface.retainedMessages.label'
@@ -573,8 +578,41 @@
 
 					{#if !manualCompactionOnly($config?.features)}
 						<AdminSettingRow
-							label={$i18n.t('settings.admin.interface.tokenThreshold.label')}
-							description={$i18n.t('settings.admin.interface.tokenThreshold.description')}
+							label={contextLabel('trigger')}
+							description={contextLabel('triggerNote')}
+							let:labelId
+						>
+							<SettingsSelect
+								id={`${labelId}-control`}
+								value={relative ? 'percent' : 'tokens'}
+								on:change={(event) => {
+									relative = (event.target as HTMLSelectElement).value === 'percent';
+									chatConfig.CONTEXT_COMPACTION_THRESHOLD_PERCENTAGE = relative ? 80 : null;
+								}}
+							>
+								<option value="tokens">{contextLabel('fixed')}</option>
+								<option value="percent">{contextLabel('relative')}</option>
+							</SettingsSelect>
+						</AdminSettingRow>
+						{#if relative}
+							<AdminSettingRow label={contextLabel('percentage')} let:labelId>
+								<input
+									id={`${labelId}-control`}
+									type="number"
+									required
+									min="1"
+									max="100"
+									step="1"
+									class="{inputClass} w-28!"
+									bind:value={chatConfig.CONTEXT_COMPACTION_THRESHOLD_PERCENTAGE}
+								/>
+							</AdminSettingRow>
+						{/if}
+						<AdminSettingRow
+							label={relative
+								? contextLabel('fallback')
+								: $i18n.t('settings.admin.interface.tokenThreshold.label')}
+							description={relative ? contextLabel('fallbackNote') : tokenThresholdDescription}
 							let:labelId
 						>
 							<input

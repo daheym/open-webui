@@ -7,6 +7,16 @@ const english = {
 	percent: 'Percent used',
 	ratio: 'Used / limit',
 	manual: 'Summarize earlier messages only when someone chooses to compact the chat.',
+	trigger: 'Automatic compaction',
+	triggerNote:
+		'Summarize older messages when usage exceeds the threshold. The token cap applies in both modes.',
+	fixed: 'Tokens',
+	relative: '% of context window',
+	percentage: 'Window usage (%)',
+	fallback: 'Fallback threshold (tokens)',
+	fallbackNote: 'Used when the model’s context window is unknown.',
+	overrideNote:
+		'Use the default or set a token count or percentage of the model’s context window. The global token cap still applies.',
 	compact: 'Compact context',
 	unavailable: 'Connect a model to compact this chat.',
 	compactHint: 'Summarize earlier messages for future replies. The full chat stays visible.',
@@ -62,6 +72,16 @@ const german: Record<Key, string> = {
 	percent: 'Belegt in Prozent',
 	ratio: 'Belegt / Limit',
 	manual: 'Frühere Nachrichten werden nur auf ausdrücklichen Wunsch zusammengefasst.',
+	trigger: 'Automatische Komprimierung',
+	triggerNote:
+		'Ältere Nachrichten zusammenfassen, wenn die Nutzung den Schwellenwert überschreitet. Die Token-Obergrenze gilt in beiden Modi.',
+	fixed: 'Tokens',
+	relative: '% des Kontextfensters',
+	percentage: 'Fensternutzung (%)',
+	fallback: 'Ersatzschwelle (Tokens)',
+	fallbackNote: 'Gilt, wenn die Größe des Kontextfensters unbekannt ist.',
+	overrideNote:
+		'Den Standard verwenden oder eine Tokenanzahl bzw. einen Prozentsatz des Kontextfensters festlegen. Die globale Token-Obergrenze gilt weiterhin.',
 	compact: 'Kontext komprimieren',
 	unavailable: 'Verbinde ein Modell, um diesen Chat zu komprimieren.',
 	compactHint:

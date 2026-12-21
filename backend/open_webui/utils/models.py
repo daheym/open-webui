@@ -18,6 +18,7 @@ from open_webui.routers import ollama, openai
 from open_webui.socket.utils import RedisDict
 from open_webui.utils.access_control import has_base_model_access
 from open_webui.utils.chat_variables import get_chat_variables_schema
+from open_webui.utils.context_window import provider_window
 from open_webui.utils.json_codec import JSONCodec
 from open_webui.utils.plugin import (
     get_function_module_from_cache,
@@ -50,7 +51,7 @@ def public_model_params(params):
         if controls
         else {}
     )
-    for key in ('compact_token_threshold', 'function_calling'):
+    for key in ('compact_token_threshold', 'function_calling', 'num_ctx'):
         if key in params:
             public[key] = params[key]
     return public
@@ -286,6 +287,9 @@ async def get_all_models(request, refresh: bool = False, user: UserModel = None)
             info['params'] = public_model_params(info.get('params', {}))
 
             model['info'] = info
+            # A preset may be visible even when the underlying provider model is hidden.
+            if base_model and not provider_window(model) and (window := provider_window(base_model)):
+                model['context_window'] = window
 
             action_ids = []
             filter_ids = []
@@ -418,7 +422,7 @@ async def get_all_models(request, refresh: bool = False, user: UserModel = None)
     default_params = config.get('models.default_params') or {}
     public_defaults = {
         key: default_params[key]
-        for key in ('compact_token_threshold', 'function_calling')
+        for key in ('compact_token_threshold', 'function_calling', 'num_ctx')
         if default_params.get(key) is not None
     }
 

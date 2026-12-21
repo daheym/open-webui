@@ -75,6 +75,7 @@ CHAT_CONFIG_KEYS = {
     'CONTEXT_COMPACTION_MODEL': 'chat.context_compaction.model',
     'ENABLE_CONTEXT_COMPACTION': 'chat.context_compaction.enable',
     'CONTEXT_COMPACTION_TOKEN_THRESHOLD': 'chat.context_compaction.token_threshold',
+    'CONTEXT_COMPACTION_THRESHOLD_PERCENTAGE': 'chat.context_compaction.threshold_percentage',
     'CONTEXT_COMPACTION_TOKEN_CAP': 'chat.context_compaction.token_cap',
     'CONTEXT_COMPACTION_RETENTION_PERCENTAGE': 'chat.context_compaction.retention_percentage',
     'CONTEXT_COMPACTION_PROMPT_TEMPLATE': 'chat.context_compaction.prompt_template',
@@ -280,6 +281,7 @@ class ChatConfigForm(BaseModel):
     CONTEXT_COMPACTION_MODEL: str | None = ''
     ENABLE_CONTEXT_COMPACTION: bool
     CONTEXT_COMPACTION_TOKEN_THRESHOLD: int | None = None
+    CONTEXT_COMPACTION_THRESHOLD_PERCENTAGE: int | None = Field(default=None, ge=1, le=100, strict=True)
     CONTEXT_COMPACTION_TOKEN_CAP: int | None = None
     CONTEXT_COMPACTION_RETENTION_PERCENTAGE: int | None = None
     CONTEXT_COMPACTION_PROMPT_TEMPLATE: str
@@ -1015,6 +1017,7 @@ async def set_chat_config(form_data: ChatConfigForm, user=Depends(get_admin_user
         if (
             field
             in {
+                'CONTEXT_COMPACTION_THRESHOLD_PERCENTAGE',
                 'TOOL_SEARCH_ENGINE',
                 'TOOL_SEARCH_LIST_TOOLS',
                 'ENABLE_TOOL_PERMISSIONS_AUTO',
@@ -1499,7 +1502,7 @@ async def compact_chat_by_id(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='No model found for context compaction.')
 
     result = await compact_chat_branch(request, user, chat, model_id, request.app.state.MODELS)
-    result['context_usage'] = await get_chat_context_usage(chat, model_id)
+    result['context_usage'] = await get_chat_context_usage(chat, model_id, request.app.state.MODELS)
     if result.get('compacted'):
         await publish_event(
             request,
@@ -1624,7 +1627,7 @@ async def get_chat_by_id(
             data,
             await get_response_streams_by_chat_id(request.app.state.redis, id),
         )
-        data['context_usage'] = await get_chat_context_usage(chat)
+        data['context_usage'] = await get_chat_context_usage(chat, models=request.app.state.MODELS)
         data['run_ids'] = (
             await Chats.filter_run_ids_by_user_id(
                 chat, user.id, await list_run_ids_by_item_id(request.app.state.redis, id)
