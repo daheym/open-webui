@@ -34,6 +34,32 @@ export function tokenLimit(value: unknown): number | null {
 	return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
+export function compactionPercent(value: unknown) {
+	const percent =
+		typeof value === 'string' && value.endsWith('%') ? tokenLimit(value.slice(0, -1)) : null;
+	return percent && percent <= 100 ? percent : null;
+}
+
+// Match the server's trigger. A personal display limit only affects the meter.
+export function compactionThreshold(
+	override: unknown,
+	window: ModelWindow | undefined,
+	features: unknown
+) {
+	const config = record(features);
+	const fallback = tokenLimit(config.context_compaction_token_threshold);
+	const cap = tokenLimit(config.context_compaction_token_cap) ?? fallback;
+	const percent =
+		compactionPercent(override) ?? tokenLimit(config.context_compaction_threshold_percentage);
+	const limit = window?.detected;
+	const threshold =
+		tokenLimit(override) ??
+		(percent && percent <= 100 && limit
+			? Math.max(1, Math.floor((limit * percent) / 100))
+			: fallback);
+	return threshold && cap ? Math.min(threshold, cap) : threshold;
+}
+
 export function contextPreferences(settings?: ContextSettings | null) {
 	const mode = settings?.contextWindowDisplay;
 	const warning = tokenLimit(settings?.contextWindowWarning);
@@ -75,7 +101,7 @@ export function modelWindow(id: string, models: Model[], numCtx: unknown, limits
 	const override = tokenLimit(limits.find((limit) => limit.id === id)?.tokens);
 	const configured =
 		model?.owned_by === 'ollama'
-			? (tokenLimit(record(model.info?.params).num_ctx) ?? tokenLimit(numCtx))
+			? (tokenLimit(numCtx) ?? tokenLimit(record(model.info?.params).num_ctx))
 			: null;
 	const detected = configured ?? providerLimit(model) ?? providerLimit(base);
 	return {

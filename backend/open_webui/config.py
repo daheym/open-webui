@@ -38,6 +38,7 @@ from open_webui.env import (
     log,
 )
 from open_webui.models.config import Config
+from open_webui.utils.context_window import percentage
 from open_webui.utils.json_codec import JSONCodec
 from open_webui.utils.misc import parse_duration
 
@@ -2388,6 +2389,7 @@ TOOL_PERMISSIONS_AUTO_DECISIONS_THRESHOLD = float(os.getenv('TOOL_PERMISSIONS_AU
 
 
 CONTEXT_COMPACTION_TOKEN_THRESHOLD = int(os.getenv('CONTEXT_COMPACTION_TOKEN_THRESHOLD', '80000'))
+CONTEXT_COMPACTION_THRESHOLD_PERCENTAGE = percentage(os.getenv('CONTEXT_COMPACTION_THRESHOLD_PERCENTAGE'))
 
 _CONTEXT_COMPACTION_TOKEN_CAP = os.getenv('CONTEXT_COMPACTION_TOKEN_CAP')
 CONTEXT_COMPACTION_TOKEN_CAP = int(_CONTEXT_COMPACTION_TOKEN_CAP) if _CONTEXT_COMPACTION_TOKEN_CAP else None
@@ -3501,6 +3503,12 @@ DEFAULT_CONFIG = {
     'chat.context_compaction.model': CONTEXT_COMPACTION_MODEL,
     'chat.context_compaction.enable': ENABLE_CONTEXT_COMPACTION,
     'chat.context_compaction.token_threshold': CONTEXT_COMPACTION_TOKEN_THRESHOLD,
+    # Leave existing installations in token mode without seeding a new row until configured.
+    **(
+        {'chat.context_compaction.threshold_percentage': CONTEXT_COMPACTION_THRESHOLD_PERCENTAGE}
+        if CONTEXT_COMPACTION_THRESHOLD_PERCENTAGE
+        else {}
+    ),
     'chat.context_compaction.token_cap': CONTEXT_COMPACTION_TOKEN_CAP,
     'chat.context_compaction.retention_percentage': CONTEXT_COMPACTION_RETENTION_PERCENTAGE,
     'chat.context_compaction.prompt_template': CONTEXT_COMPACTION_PROMPT_TEMPLATE,

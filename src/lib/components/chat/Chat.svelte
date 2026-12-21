@@ -5,6 +5,7 @@
 	import type { AppLayoutContext, MachineContext } from '$lib/types';
 	import { setChatContext } from './context';
 	import {
+		compactionThreshold,
 		contextPreferences,
 		manualCompactionOnly,
 		selectedWindows,
@@ -453,29 +454,19 @@
 
 	$: contextCompactionEnabled = Boolean($config?.features?.enable_context_compaction);
 
-	const getContextThreshold = (
-		modelId: string | undefined,
-		models: Model[],
-		params: { compact_token_threshold?: unknown }
-	) => {
-		const model = models.find((item) => item.id === modelId);
-		const threshold = Number(
-			model?.info?.params?.compact_token_threshold ?? params?.compact_token_threshold
-		);
-		return Number.isFinite(threshold) && threshold > 0 ? threshold : null;
-	};
-
 	const getContextUsage = (
 		chatHistory: typeof history,
 		system: string,
 		threshold: number | null,
 		contextWindow: number | null
 	) => {
-		if (!chatHistory?.currentId) {
+		if (!chatHistory?.currentId && !threshold) {
 			return null;
 		}
 
-		const messages = createMessagesList(chatHistory, chatHistory.currentId);
+		const messages = chatHistory?.currentId
+			? createMessagesList(chatHistory, chatHistory.currentId)
+			: [];
 		const reading = measureRequestTokens(messages, system);
 		const estimatedTokens = reading.tokens;
 
@@ -489,25 +480,27 @@
 		};
 	};
 
+	$: contextWindows = selectedWindows(
+		selectedModelIds,
+		$models ?? [],
+		params?.num_ctx ?? $settings?.params?.num_ctx,
+		contextPreferences($settings).limits
+	);
+	$: contextModelId = atSelectedModel?.id ?? selectedModels.find((id) => id);
 	$: contextThreshold =
 		contextCompactionEnabled && !manualCompactionOnly($config?.features)
-			? (getContextThreshold(
-					atSelectedModel?.id ?? selectedModels.find((id) => id),
-					$models ?? [],
-					params
+			? (compactionThreshold(
+					$models?.find((model) => model.id === contextModelId)?.info?.params
+						?.compact_token_threshold ??
+						params?.compact_token_threshold ??
+						$settings?.params?.compact_token_threshold,
+					contextWindows.find((window) => window.id === contextModelId),
+					$config?.features
 				) ??
 				serverContextUsage?.threshold ??
 				null)
 			: null;
-	$: contextWindow =
-		tightestWindow(
-			selectedWindows(
-				selectedModelIds,
-				$models ?? [],
-				params?.num_ctx ?? $settings?.params?.num_ctx,
-				contextPreferences($settings).limits
-			)
-		)?.capacity ?? null;
+	$: contextWindow = tightestWindow(contextWindows)?.capacity ?? null;
 	$: contextUsage =
 		getContextUsage(
 			history,
@@ -800,7 +793,7 @@
 	let params: Record<string, unknown> & {
 		system?: string;
 		num_ctx?: number;
-		compact_token_threshold?: number;
+		compact_token_threshold?: number | string;
 		stream_response?: boolean;
 		tool_approval_mode?: string;
 		stop?: string | string[];

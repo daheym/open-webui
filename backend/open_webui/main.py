@@ -2449,6 +2449,9 @@ async def get_app_config(request: Request):
         'comments.enable',
         'notifications.enable',
         'chat.context_compaction.enable',
+        'chat.context_compaction.token_threshold',
+        'chat.context_compaction.threshold_percentage',
+        'chat.context_compaction.token_cap',
         'chat.tool_permissions.enable',
         'chat.tool_permissions.auto.enable',
         'web.search.enable',
@@ -2576,6 +2579,11 @@ async def get_app_config(request: Request):
                     'enable_notifications': config.get('notifications.enable'),
                     'enable_context_compaction': config.get('chat.context_compaction.enable'),
                     'context_compaction_manual_only': CONTEXT_COMPACTION_MANUAL_ONLY,
+                    'context_compaction_token_threshold': config.get('chat.context_compaction.token_threshold'),
+                    'context_compaction_threshold_percentage': config.get(
+                        'chat.context_compaction.threshold_percentage'
+                    ),
+                    'context_compaction_token_cap': config.get('chat.context_compaction.token_cap'),
                     'enable_tool_permissions': config.get('chat.tool_permissions.enable'),
                     'enable_tool_permissions_auto': bool(
                         config.get('chat.tool_permissions.enable') and config.get('chat.tool_permissions.auto.enable')

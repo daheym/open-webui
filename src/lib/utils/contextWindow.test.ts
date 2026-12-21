@@ -8,6 +8,7 @@ import {
 	measureRequestTokens
 } from './contextUsage';
 import {
+	compactionThreshold,
 	contextPreferences,
 	modelWindow,
 	percentLabel,
@@ -53,6 +54,33 @@ describe('context capacity', () => {
 		expect(windows.map(({ capacity }) => capacity)).toEqual([null, 8192, 4096]);
 		expect(tightestWindow(windows)).toMatchObject({ id: 'm', source: 'custom', detected: 32768 });
 		expect(tightestWindow([])).toBeUndefined();
+	});
+});
+
+describe('automatic compaction', () => {
+	const defaults = {
+		context_compaction_token_threshold: 80000,
+		context_compaction_token_cap: 100000,
+		context_compaction_threshold_percentage: 80
+	};
+	const window = modelWindow('m', [model({ max_model_len: 131072 })], null, [
+		{ id: 'm', tokens: 1000 }
+	]);
+	it('uses the serving window despite display overrides and caps either unit', () => {
+		expect(compactionThreshold(null, window, defaults)).toBe(100000);
+		expect(compactionThreshold('50%', window, defaults)).toBe(65536);
+		expect(compactionThreshold(49000, window, defaults)).toBe(49000);
+		expect(compactionThreshold('120000', window, defaults)).toBe(100000);
+	});
+	it('falls back to tokens for unknown windows and ignores invalid overrides', () => {
+		expect(compactionThreshold('90%', undefined, defaults)).toBe(80000);
+		expect(compactionThreshold(null, window, { context_compaction_token_threshold: 85000 })).toBe(
+			85000
+		);
+		const small = modelWindow('m', [model({ max_model_len: 8192 })], null, []);
+		for (const bad of [false, '0%', '101%', '0.5%', -1, null]) {
+			expect(compactionThreshold(bad, small, defaults)).toBe(6553);
+		}
 	});
 });
 

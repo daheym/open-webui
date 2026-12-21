@@ -2459,6 +2459,8 @@ async def process_chat_payload(request, form_data, user, metadata, model):
 
     payload_tools = form_data.get('tools', None)  # snapshot before filters
     form_data = apply_params_to_form_data(form_data, model)
+    if model.get('owned_by') == 'ollama':
+        metadata['num_ctx'] = (form_data.get('options') or {}).get('num_ctx')
     log.debug('form_data: %s', form_data)
 
     # Guided regeneration: extract before it reaches the LLM provider

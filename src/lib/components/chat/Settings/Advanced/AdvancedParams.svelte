@@ -9,9 +9,12 @@
 	import { getContext } from 'svelte';
 	import type { Writable } from 'svelte/store';
 	import { config } from '$lib/stores';
-	import { manualCompactionOnly } from '$lib/utils/contextWindow';
+	import { compactionPercent, manualCompactionOnly } from '$lib/utils/contextWindow';
+	import { contextLabels } from '$lib/i18n/contextWindow';
+	import SettingsSelect from '$lib/components/common/SettingsSelect.svelte';
 
 	const i18n = getContext<Writable<i18nType>>('i18n');
+	$: thresholdPlaceholder = $i18n.t('Enter token threshold');
 
 	export let onChange: (params: any) => void = () => {};
 	export let onParamChange: (key: string, value: unknown) => void = () => {};
@@ -593,31 +596,66 @@
 	{/if}
 
 	{#if admin && $config?.features?.enable_context_compaction && !manualCompactionOnly($config?.features)}
+		{@const label = contextLabels($i18n)}
+		{@const threshold = params?.compact_token_threshold}
+		{@const percent = compactionPercent(threshold)}
+		{@const name = $i18n.t('settings.personal.general.parameters.contextCompactionThreshold.label')}
 		<div>
-			{@render defaultRow(
-				$i18n.t('settings.personal.general.parameters.contextCompactionThreshold.label'),
-				$i18n.t('settings.personal.general.parameters.contextCompactionThreshold.description'),
-				(params?.compact_token_threshold ?? null) === null ? $i18n.t('Default') : $i18n.t('Custom'),
-				() =>
-					setParam(
-						'compact_token_threshold',
-						(params?.compact_token_threshold ?? null) === null ? 80000 : null
-					)
-			)}
-			{#if (params?.compact_token_threshold ?? null) !== null}
-				<div class="flex mt-0.5 space-x-2">
+			<Tooltip
+				content={threshold != null && !percent
+					? $i18n.t('settings.personal.general.parameters.contextCompactionThreshold.description')
+					: label('overrideNote')}
+				placement="top-start"
+				className="inline-tooltip"
+			>
+				<UserSettingRow let:labelId className="w-full py-0.5" labelClassName={rowLabelClass}>
+					<span slot="label">{name}</span>
+					<SettingsSelect
+						id={`${labelId}-control`}
+						value={percent ? 'percent' : threshold != null ? 'tokens' : 'default'}
+						on:change={(event) => {
+							const mode = (event.target as HTMLSelectElement).value;
+							setParam(
+								'compact_token_threshold',
+								mode === 'percent'
+									? `${$config?.features?.context_compaction_threshold_percentage ?? 80}%`
+									: mode === 'tokens'
+										? ($config?.features?.context_compaction_token_threshold ?? 80000)
+										: null
+							);
+						}}
+					>
+						<option value="default">{$i18n.t('Default')}</option>
+						<option value="tokens">{label('fixed')}</option>
+						<option value="percent">{label('relative')}</option>
+					</SettingsSelect>
+				</UserSettingRow>
+			</Tooltip>
+			{#if threshold != null}
+				<div class="flex mt-0.5 items-center gap-2">
 					<input
 						class={inputClass}
 						type="number"
+						required
 						min="1"
+						max={percent ? 100 : undefined}
 						step="1"
-						placeholder={$i18n.t('Enter token threshold')}
-						aria-label={$i18n.t(
-							'settings.personal.general.parameters.contextCompactionThreshold.label'
-						)}
-						value={params.compact_token_threshold}
-						on:change={(event) => setNumber('compact_token_threshold', event)}
+						placeholder={percent ? label('percentage') : thresholdPlaceholder}
+						aria-label={percent ? label('percentage') : name}
+						value={percent ?? threshold}
+						on:change={(event) => {
+							const input = event.currentTarget;
+							if (!input.validity.valid || !Number.isSafeInteger(input.valueAsNumber)) {
+								input.value = String(percent ?? threshold);
+								return;
+							}
+							setParam(
+								'compact_token_threshold',
+								percent ? `${input.valueAsNumber}%` : input.valueAsNumber
+							);
+						}}
 					/>
+					{#if percent}<span>%</span>{/if}
 				</div>
 			{/if}
 		</div>

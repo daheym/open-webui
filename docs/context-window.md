@@ -37,6 +37,34 @@ token per four characters plus message overhead. Estimates are marked with
 content and hidden instructions can change the true size. The meter makes
 no extra inference requests.
 
+## Set up automatic compaction
+
+In **Admin Settings → Features**, enable **Context Compaction** and choose
+**Tokens** or **% of context window** under **Automatic compaction**. This
+choice is available when the server allows automatic compaction. Existing
+token thresholds stay in effect until you change them.
+
+To override the setting for one model, edit the model, open **Advanced Params**
+and set **Context Compaction Threshold**. Choose **Default** to inherit again.
+An explicit model value takes precedence over default model parameters and
+account or chat settings. The chat model determines the window even if a
+different model writes the summary.
+
+- Enter a positive whole number of tokens or a whole percentage from 1 to 100.
+  At 75%, a 32,768-token window gives a threshold of 24,576 tokens. Compaction
+  runs when usage exceeds the threshold on a new turn or between tool calls.
+- **Token Cap** limits every threshold. Raise it if you want large models to
+  compact later. When the serving window is unknown, the global token
+  threshold applies. Personal display limits and warning preferences have
+  no effect on compaction. Select the ring with one model selected to see
+  the effective threshold under **Compact at**.
+- On a new installation, set `CONTEXT_COMPACTION_THRESHOLD_PERCENTAGE` to
+  enable percentage mode. Leave it unset for fixed tokens.
+  `CONTEXT_COMPACTION_TOKEN_THRESHOLD` defaults to 80,000 and serves as the
+  fallback. `CONTEXT_COMPACTION_TOKEN_CAP` defaults to that same token count.
+  In a model's JSON parameters, `compact_token_threshold` accepts a number
+  such as `24000` or a percentage string such as `"75%"`.
+
 ## Compact a saved chat
 
 After a reply finishes, use the **Compact context** button with inward arrows

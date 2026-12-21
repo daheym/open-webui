@@ -92,6 +92,55 @@ def uid():
 
 
 class ContextWindowTests(unittest.IsolatedAsyncioTestCase):
+    @patch.object(compaction, 'CONTEXT_COMPACTION_MANUAL_ONLY', False)
+    def test_compaction_thresholds(self):
+        config = {'token_threshold': 80000, 'threshold_percentage': 80, 'token_cap': 100000}
+
+        def threshold(model, override=None, **params):
+            return compaction._resolve_token_threshold(
+                config, {'model': model, 'params': {'compact_token_threshold': override, **params}}
+            )
+
+        model = {'max_model_len': '131072', 'context_length': 262144}
+        self.assertEqual(threshold(model), 100000)
+        self.assertEqual(threshold(model, '50%'), 65536)
+        self.assertEqual(threshold(model, 49000), 49000)
+        self.assertEqual(threshold(model, '120000'), 100000)
+        self.assertEqual(threshold({'max_tokens': 1000}, '50%', num_ctx=500), 80000)
+        self.assertEqual(threshold({'owned_by': 'ollama', 'ollama': model}, num_ctx=1024), 819)
+        self.assertEqual(threshold({'info': {'meta': {'context_window': 1}}}, '1%'), 1)
+        small = {'openai': {'context_length': 16384, 'top_provider': {'context_length': 8192}}}
+        for invalid in [False, '0%', '101%', '0.5%', -1, None]:
+            self.assertEqual(threshold(small, invalid), 6553)
+        config['threshold_percentage'] = None
+        self.assertEqual(threshold(small), 80000)
+        self.assertEqual(threshold(small, '100%'), 8192)
+
+    @patch.object(compaction, 'CONTEXT_COMPACTION_MANUAL_ONLY', False)
+    async def test_percentage_uses_selected_model_for_chat_splits_and_usage(self):
+        from open_webui.utils.payload import apply_chat_model_params, apply_params_to_form_data
+
+        options = {'enable': True, 'token_threshold': 80000, 'token_cap': 80000, 'retention_percentage': 40}
+        preset = {'compact_token_threshold': '75%'}
+        model = {'max_model_len': 1000, 'info': {'params': preset}}
+        form = {'params': {'compact_token_threshold': 123}}
+        metadata = {'model': model, 'params': apply_chat_model_params(form, preset, {}, {})}
+        self.assertNotIn('compact_token_threshold', apply_params_to_form_data(form, model))
+        chat = SimpleNamespace(id=uid(), chat={'models': ['selected'], 'params': {'compact_token_threshold': 123}})
+        messages = [{'role': role, 'content': 'sample'} for role in ['user', 'assistant', 'user']]
+        with (
+            patch.object(compaction, '_load_config', AsyncMock(return_value=options)),
+            patch.object(compaction.Chats, 'get_messages_map_by_chat_id', AsyncMock(return_value={})),
+            patch.object(compaction, '_estimate_request_tokens', return_value=750) as estimate,
+        ):
+            usage = await compaction.get_chat_context_usage(chat, models={'selected': model})
+            self.assertEqual(usage['threshold'], 750)
+            self.assertFalse((await compaction.split_messages(messages, metadata)).compacted)
+            estimate.return_value = 751
+            self.assertTrue((await compaction.split_messages(messages, metadata)).compacted)
+            model['max_model_len'] = 2000
+            self.assertFalse((await compaction.split_messages(messages, metadata)).compacted)
+
     async def test_manual_mode_disables_automatic_splits_and_preserves_a_summary(self):
         messages = [
             {'id': str(i), 'role': 'user' if i % 2 == 0 else 'assistant', 'content': 'sample words'} for i in range(6)
@@ -102,7 +151,7 @@ class ContextWindowTests(unittest.IsolatedAsyncioTestCase):
             with patch.object(compaction, 'CONTEXT_COMPACTION_MANUAL_ONLY', False):
                 self.assertTrue((await compaction.split_messages(messages, metadata)).compacted)
             with patch.object(compaction, 'CONTEXT_COMPACTION_MANUAL_ONLY', True):
-                self.assertEqual(compaction._resolve_token_threshold(2, 20, metadata), 0)
+                self.assertEqual(compaction._resolve_token_threshold(options, metadata), 0)
                 split = await compaction.split_messages(messages, metadata)
                 self.assertEqual(split.compacted, [])
                 self.assertEqual(split.messages, messages)

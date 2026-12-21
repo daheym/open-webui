@@ -13,6 +13,7 @@ from open_webui.config import CONTEXT_COMPACTION_MANUAL_ONLY
 from open_webui.models.chats import Chats
 from open_webui.models.config import Config
 from open_webui.utils.chat_id import is_saved_chat_id
+from open_webui.utils.context_window import percentage, provider_window, token_limit
 from open_webui.utils.json_codec import JSONCodec
 from open_webui.utils.misc import (
     convert_output_to_messages,
@@ -88,7 +89,7 @@ async def split_messages(messages: list[dict], metadata: dict, system_prompt: st
 
     messages, summary = _apply_latest_summary_checkpoint(messages)
     system_prompt = system_prompt or (get_system_prompt_from_message(system_messages[0]) if system_messages else '')
-    token_threshold = _resolve_token_threshold(config['token_threshold'], config['token_cap'], metadata)
+    token_threshold = _resolve_token_threshold(config, metadata)
     if token_threshold <= 0 or _estimate_request_tokens(messages, system_prompt, summary) <= token_threshold:
         return MessageSplit(system_messages, summary, [], messages)
 
@@ -238,26 +239,20 @@ async def _load_config() -> dict:
     values = await Config.get_many(
         'chat.context_compaction.enable',
         'chat.context_compaction.token_threshold',
+        'chat.context_compaction.threshold_percentage',
         'chat.context_compaction.token_cap',
         'chat.context_compaction.retention_percentage',
         'chat.context_compaction.prompt_template',
     )
-    token_threshold = _parse_positive_int(values.get('chat.context_compaction.token_threshold')) or 80000
+    token_threshold = token_limit(values.get('chat.context_compaction.token_threshold')) or 80000
     return {
         'enable': bool(values.get('chat.context_compaction.enable', False)),
         'token_threshold': token_threshold,
-        'token_cap': _parse_positive_int(values.get('chat.context_compaction.token_cap')) or token_threshold,
+        'threshold_percentage': percentage(values.get('chat.context_compaction.threshold_percentage')),
+        'token_cap': token_limit(values.get('chat.context_compaction.token_cap')) or token_threshold,
         'retention_percentage': _clamp_retention_percentage(values.get('chat.context_compaction.retention_percentage')),
         'prompt_template': values.get('chat.context_compaction.prompt_template', '') or '',
     }
-
-
-def _parse_positive_int(value: Any) -> int | None:
-    try:
-        parsed = int(value)
-    except (TypeError, ValueError):
-        return None
-    return parsed if parsed > 0 else None
 
 
 def _clamp_retention_percentage(value: Any) -> int:
@@ -268,13 +263,27 @@ def _clamp_retention_percentage(value: Any) -> int:
     return min(50, max(10, parsed))
 
 
-def _resolve_token_threshold(global_threshold: int, global_cap: int, metadata: dict) -> int:
+def _resolve_token_threshold(config: dict, metadata: dict) -> int:
     # Zero skips automatic splits, including inside tool loops. Existing summary
     # checkpoints still apply and explicit requests still use compact_chat_branch.
     if CONTEXT_COMPACTION_MANUAL_ONLY:
         return 0
-    configured_threshold = _parse_positive_int((metadata.get('params') or {}).get('compact_token_threshold'))
-    return min(configured_threshold or global_threshold, global_cap)
+    # One value (integer or "80%") lets a preset replace either kind of default.
+    params = metadata.get('params') or {}
+    override = params.get('compact_token_threshold')
+    threshold = token_limit(override)
+    if not threshold:
+        percent = percentage(override[:-1]) if isinstance(override, str) and override.endswith('%') else None
+        percent = percent or config.get('threshold_percentage')
+        if percent:
+            model = metadata.get('model') or {}
+            window = None
+            if model.get('owned_by') == 'ollama':
+                window = token_limit(metadata.get('num_ctx')) or token_limit(params.get('num_ctx'))
+            window = window or provider_window(model)
+            if window:
+                threshold = max(1, window * percent // 100)
+    return min(threshold or config['token_threshold'], config['token_cap'])
 
 
 def _usage_token_count(usage: dict) -> int:
@@ -294,7 +303,7 @@ def _usage_token_count(usage: dict) -> int:
     return prompt_tokens + completion_tokens
 
 
-async def get_chat_context_usage(chat: Any, model_id: str | None = None) -> dict | None:
+async def get_chat_context_usage(chat: Any, model_id: str | None = None, models: dict | None = None) -> dict | None:
     config = await _load_config()
     if not config['enable']:
         return None
@@ -311,10 +320,14 @@ async def get_chat_context_usage(chat: Any, model_id: str | None = None) -> dict
     messages_map = await Chats.get_messages_map_by_chat_id(chat.id)
     messages = get_message_list(messages_map or history.get('messages') or {}, current_id)
 
-    params = ((chat.chat or {}).get('params') or {}).copy()
-    if model_id:
-        params['model'] = model_id
-    threshold = _resolve_token_threshold(config['token_threshold'], config['token_cap'], {'params': params})
+    selected = chat_data.get('models') or []
+    model_id = model_id or (selected[0] if selected else None)
+    model = models.get(model_id) if models and isinstance(model_id, str) else None
+    preset = ((model or {}).get('info') or {}).get('params') or {}
+    params = chat_data.get('params') or {}
+    threshold = _resolve_token_threshold(
+        config, {'model': model, 'params': {**params, **preset}, 'num_ctx': params.get('num_ctx')}
+    )
     messages, summary = _apply_latest_summary_checkpoint(messages)
     return _build_context_usage(_estimate_request_tokens(messages, '', summary), threshold)
 
