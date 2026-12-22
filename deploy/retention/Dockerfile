@@ -197,7 +197,9 @@ RUN --network=none --mount=from=pyav,source=/wheels,target=/pyav --mount=from=op
         "av==${PYAV_VERSION}" "opencv-python-headless==${OPENCV_VERSION}" && pip check
 # Keep the existing Chroma file format without the Python SDK, CLI, HTTP server
 # or collection-driven model loading (CVE-2026-45829).
-RUN --network=none python -m pip uninstall -y chromadb && pip check
+# Only the removed SDK requires orjson (CVE-2026-120506). Other clients
+# use their built-in fallbacks when this optional accelerator is absent.
+RUN --network=none python -m pip uninstall -y chromadb orjson && pip check
 COPY --from=chroma-native /out/chromadb_rust_bindings.abi3.so /usr/local/lib/python3.12/site-packages/
 COPY --from=chroma-native /out/LICENSE /out/chroma.cdx.json /usr/local/share/doc/chroma/
 ENV CHROMA_NATIVE_ONLY=true

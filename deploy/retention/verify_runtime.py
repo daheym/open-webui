@@ -55,6 +55,8 @@ def check_chroma():
 
 
 if __name__ == '__main__':
+    if importlib.util.find_spec('orjson') is not None:
+        raise RuntimeError('Unexpected orjson in the serving image (CVE-2026-120506)')
     check_libraries(['/usr', '/opt', '/app'])
     check_media()
     check_chroma()
