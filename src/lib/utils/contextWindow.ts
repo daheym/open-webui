@@ -16,6 +16,7 @@ export type ContextReading = {
 	source: string;
 	model?: string;
 	threshold?: number | null;
+	rate?: { tokensPerSecond: number; estimated: boolean; model: string; expiresAt: number };
 };
 
 const record = (value: unknown): Record<string, unknown> =>
@@ -199,6 +200,7 @@ export function contextMeter(
 		read,
 		reading: read(primary),
 		mode: prefs.mode,
+		rate: usage?.rate,
 		threshold: usage?.threshold
 	};
 }

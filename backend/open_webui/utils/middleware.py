@@ -153,6 +153,7 @@ from open_webui.utils.payload import apply_params_to_form_data, apply_system_pro
 from open_webui.utils.plugin import load_function_module_by_id
 from open_webui.utils.reasoning_tags import MarkdownCode
 from open_webui.utils.response import (
+    GenerationRate,
     convert_responses_stream_to_chat_completions,
     get_response_delta_key,
     get_response_usage,
@@ -5362,6 +5363,8 @@ async def streaming_chat_response_handler(response, ctx):
                     finish_reason = None
                     prior_usage = usage
                     current_usage = {}
+                    generation_rate = GenerationRate()
+                    last_usage_emit = 0
                     form_data['model'] = current_form_data['model']
 
                     delta_count = 0
@@ -5411,7 +5414,13 @@ async def streaming_chat_response_handler(response, ctx):
                             last_delta_data = None
                             last_delta_type = None
                             last_delta_key = None
+                            rate = generation_rate.sample(
+                                event_data, current_usage.get('output_tokens'), time.monotonic()
+                            )
                             await save_response_events(event_data, allow_snapshot=allow_snapshot)
+                            if rate:
+                                # Live telemetry belongs on the socket, never in the saved reply.
+                                event_data = {**event_data, 'generation_rate': rate}
                             await event_emitter({'type': 'response:completion', 'data': event_data})
 
                     async def queue_pending_delta_data(delta_data: dict, delta_type: str):
@@ -5687,14 +5696,15 @@ async def streaming_chat_response_handler(response, ctx):
                                     if raw_usage:
                                         current_usage = update_usage_snapshot(current_usage, raw_usage)
                                         usage = merge_usage(prior_usage, current_usage)
-                                        await event_emitter(
-                                            {
-                                                'type': 'chat:completion',
-                                                'data': {
-                                                    'usage': usage,
-                                                },
-                                            }
-                                        )
+                                        # Continuous usage can arrive with every token. Always pass the final report.
+                                        now = time.monotonic()
+                                        if (
+                                            not choices
+                                            or choices[0].get('finish_reason')
+                                            or now - last_usage_emit >= 0.5
+                                        ):
+                                            last_usage_emit = now
+                                            await event_emitter({'type': 'chat:completion', 'data': {'usage': usage}})
 
                                     error = data.get('error', {})
                                     if (

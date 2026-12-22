@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { getContext } from 'svelte';
+	import { getContext, onDestroy } from 'svelte';
 	import type { Writable } from 'svelte/store';
 	import type { i18n as I18n } from 'i18next';
 	import { config, showSettings, user } from '$lib/stores';
@@ -38,6 +38,26 @@
 	$: details = current === primary ? meter : context.read(current);
 	$: format = new Intl.NumberFormat($i18n.language);
 	$: short = new Intl.NumberFormat($i18n.language, { maximumFractionDigits: 1 });
+	$: speedFormat = new Intl.NumberFormat($i18n.language, {
+		minimumFractionDigits: 1,
+		maximumFractionDigits: 1
+	});
+	// A paused tool or a stalled provider can leave the reply open without new deltas.
+	let expiryTimer: ReturnType<typeof setTimeout>;
+	let fresh = false;
+	$: expiresAt = context.rate?.expiresAt ?? 0;
+	$: {
+		clearTimeout(expiryTimer);
+		const remaining = expiresAt - performance.now();
+		fresh = remaining > 0;
+		if (remaining > 0) expiryTimer = setTimeout(() => (fresh = false), remaining);
+	}
+	onDestroy(() => clearTimeout(expiryTimer));
+	$: rate = fresh ? context.rate : undefined;
+	$: rateLabel = label(rate?.estimated ? 'estimatedRate' : 'rate');
+	$: speed = rate
+		? (rate.estimated ? '≈' : '') + speedFormat.format(rate.tokensPerSecond) + ' t/s'
+		: '';
 	const abbreviated = (value: number, numbers: Intl.NumberFormat) => {
 		if (value >= 1_000_000) return numbers.format(value / 1_000_000) + 'm';
 		if (value >= 1_000) return numbers.format(value / 1_000) + 'k';
@@ -60,6 +80,7 @@
 			(meter.capacity ? ' / ' + format.format(meter.capacity) + ' (' + percent + ')' : ''),
 		meter.remaining !== null ? label('remaining') + ' ' + format.format(meter.remaining) : '',
 		meter.estimated ? label('estimated') : '',
+		rate ? rateLabel + ' ' + short.format(rate.tokensPerSecond) : '',
 		!meter.capacity ? label('unknownUsed') : '',
 		meter.level === 'full' ? label('full') : meter.level === 'warning' ? label('near') : ''
 	]
@@ -147,9 +168,19 @@
 				{/if}
 			</svg>
 			{#if mode !== 'ring'}
-				<span class="meter-value max-w-[7rem] truncate" data-mode={mode} dir="ltr"
-					>{meter.estimated && reading !== '<1%' ? '≈' : ''}{reading}</span
-				>
+				<span class="flex flex-col items-start leading-tight" dir="ltr">
+					<span class="meter-value max-w-[7rem] truncate" data-mode={mode}
+						>{meter.estimated && reading !== '<1%' ? '≈' : ''}{reading}</span
+					>
+					{#if rate}
+						<span
+							data-generation-rate
+							class="whitespace-nowrap text-[0.6875rem] text-base-600 dark:text-base-300"
+						>
+							{speed}
+						</span>
+					{/if}
+				</span>
 			{:else if meter.level !== 'normal'}
 				<ExclamationTriangle className="size-3.5" />
 			{/if}
@@ -225,6 +256,10 @@
 		>
 			<dt>{label('tokens')}</dt>
 			<dd>{format.format(details.used)}</dd>
+			{#if rate && rate.model === current?.id}
+				<dt>{rateLabel}</dt>
+				<dd dir="ltr">{speed}</dd>
+			{/if}
 			{#if details.draft}
 				<dt class="ps-2 text-base-500 dark:text-base-400">{label('draftTokens')}</dt>
 				<dd class="text-base-500 dark:text-base-400">+{format.format(details.draft)}</dd>

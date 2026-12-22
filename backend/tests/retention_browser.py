@@ -67,6 +67,7 @@ def isolated_server(root, model_url, listener=None, *, polling=False, manual_onl
             ENABLE_OPENAI_API='true',
             OPENAI_API_BASE_URL=model_url,
             OPENAI_API_KEY='synthetic',
+            OPENAI_API_CONFIGS='{"0":{"provider":"vllm"}}',
             ENABLE_OLLAMA_API='false',
             ENABLE_CONTEXT_COMPACTION='true',
             CONTEXT_COMPACTION_MANUAL_ONLY=str(manual_only).lower(),
@@ -605,20 +606,34 @@ def check_http_stream(browser, origin, password, *, polling):
         yield {'role': 'assistant'}
         for part in ('Test ', 'reply ', 'in progress', '.'):
             yield {'content': part}
+            time.sleep(0.25)
         if finish.wait(30):
             yield {'content': ' Finished.'}
         yield {}
 
-    with patch('retention_model.stream_deltas', paused_reply):
+    # Exercise a provider without counts and one returning cumulative vLLM counters.
+    with patch('retention_model.stream_deltas', paused_reply), patch('retention_model.CONTINUOUS_USAGE', polling):
+        meter = page.locator('[data-context-window]')
+        rate = meter.locator('[data-generation-rate]')
+        expect(rate).to_have_count(0)
         try:
             page.locator('#chat-input').fill('Test a streamed reply')
             page.locator('#chat-input').press('Enter')
             expect(page.get_by_text('Test reply in progress').first).to_be_visible(timeout=15000)
             expect(page.locator('[data-context-compact]')).to_be_disabled()
+            expect(rate).to_have_text(re.compile(r'^\d+(\.\d+)? t/s$' if polling else r'^≈\d+(\.\d+)? t/s$'))
+            meter.click()
+            label = 'Output tokens per second' if polling else 'Estimated output tokens per second'
+            expect(page.get_by_text(label, exact=True)).to_be_visible()
+            page.keyboard.press('Escape')
+            if polling:
+                # The provider stalls without closing the stream.
+                expect(rate).to_have_count(0, timeout=5000)
         finally:
             finish.set()
         expect(page.get_by_text('Test reply in progress. Finished.').first).to_be_visible(timeout=15000)
     expect(page.locator('[data-context-compact]')).to_be_enabled(timeout=15000)
+    expect(rate).to_have_count(0)
     assert len(sockets) == (0 if polling else 1), len(sockets)
     transport = 'polling' if polling else 'WebSocket'
     print(f'Plain HTTP {transport} streamed a partial reply and then completed.', flush=True)

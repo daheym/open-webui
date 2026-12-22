@@ -8,6 +8,7 @@ from uuid import uuid4
 MODEL = 'offline-test-model'
 WINDOW = 131072
 USAGE = None
+CONTINUOUS_USAGE = False
 ANSWER = 'Synthetic reply. No inference service was contacted.'
 
 
@@ -66,9 +67,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', 'text/event-stream')
         self.end_headers()
-        for delta in stream_deltas(body.get('messages') or []):
+        options = body.get('stream_options') or {}
+        for count, delta in enumerate(stream_deltas(body.get('messages') or [])):
             choice = {'index': 0, 'delta': delta, 'finish_reason': None if delta else 'stop'}
             chunk = {**base, 'object': 'chat.completion.chunk', 'choices': [choice]}
+            if CONTINUOUS_USAGE and options.get('include_usage') and options.get('continuous_usage_stats'):
+                chunk['usage'] = {'prompt_tokens': 100, 'completion_tokens': count * 3}
             self.wfile.write(('data: ' + json.dumps(chunk) + '\n\n').encode())
             self.wfile.flush()
         if USAGE:

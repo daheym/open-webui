@@ -1,4 +1,5 @@
 import time
+from collections import deque
 from numbers import Number
 from uuid import uuid4
 
@@ -489,6 +490,48 @@ def convert_embedding_response_ollama_to_openai(response) -> dict:
 
     # Fallback: return as is if unrecognized
     return response
+
+
+class GenerationRate:
+    """Sample one provider call, excluding prompt processing and time between tool calls."""
+
+    def __init__(self):
+        self.samples = deque()
+        self.characters = 0
+        self.estimated = False
+
+    def sample(self, event: dict, output_tokens: int | None, now: float) -> dict | None:
+        if event.get('type') not in {
+            'response.output_text.delta',
+            'response.reasoning_text.delta',
+            'response.reasoning_summary_text.delta',
+            'response.function_call_arguments.delta',
+        }:
+            return None
+        delta = event.get('delta')
+        if not isinstance(delta, str) or not delta:
+            return None
+
+        self.characters += len(delta)
+        # Some providers send only a zero-valued usage header before the final total.
+        estimated = not output_tokens
+        tokens = self.characters / 4 if estimated else output_tokens
+        # Never subtract an estimated count from a provider count, or bridge a stall.
+        if self.samples:
+            last_time, last_tokens = self.samples[-1]
+            if estimated != self.estimated or tokens < last_tokens or now - last_time > 2.5:
+                self.samples.clear()
+            elif now - last_time < 0.5 or tokens == last_tokens:
+                return None
+        self.estimated = estimated
+        self.samples.append((now, tokens))
+        # A rolling two seconds smooths bursts without hiding a change of speed.
+        while len(self.samples) > 2 and self.samples[1][0] <= now - 2:
+            self.samples.popleft()
+        start, baseline = self.samples[0]
+        if now == start:
+            return None
+        return {'tokens_per_second': round((tokens - baseline) / (now - start), 1), 'estimated': estimated}
 
 
 def get_response_delta_key(delta_data: dict):

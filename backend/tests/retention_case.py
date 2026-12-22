@@ -94,6 +94,33 @@ def uid():
 
 
 class ContextWindowTests(unittest.IsolatedAsyncioTestCase):
+    def test_generation_rate_uses_recent_output_counts(self):
+        from open_webui.utils.response import GenerationRate
+
+        rate = GenerationRate()
+        text = {'type': 'response.output_text.delta', 'delta': 'text'}
+        self.assertIsNone(rate.sample(text, 4, 10))
+        self.assertIsNone(rate.sample(text, 7, 10.1))
+        self.assertEqual(rate.sample(text, 14, 10.5), {'tokens_per_second': 20, 'estimated': False})
+        for i in range(1, 5):
+            reading = rate.sample(text, 14 + i * 5, 10.5 + i * 0.5)
+        self.assertEqual(reading['tokens_per_second'], 10)
+        self.assertIsNone(rate.sample(text, 34, 13))
+        self.assertIsNone(rate.sample(text, 1, 13.1))
+        self.assertIsNone(rate.sample(text, 8, 20))
+
+    def test_estimate_counts_streamed_text_once(self):
+        from open_webui.utils.response import GenerationRate
+
+        rate = GenerationRate()
+        text = {'type': 'response.output_text.delta', 'delta': 'a'}
+        self.assertIsNone(rate.sample({'type': 'response.output_item.done', 'delta': 'ignore'}, None, 1))
+        self.assertIsNone(rate.sample({'type': 'response.reasoning_text.delta', 'delta': 'reason'}, 0, 2))
+        for i in range(1, 4):
+            self.assertIsNone(rate.sample(text, None, 2 + i * 0.1))
+        self.assertEqual(rate.sample(text, None, 2.5), {'tokens_per_second': 2, 'estimated': True})
+        self.assertIsNone(rate.sample(text, 100, 3))
+
     @patch.object(compaction, 'CONTEXT_COMPACTION_MANUAL_ONLY', False)
     def test_compaction_thresholds(self):
         config = {'token_threshold': 80000, 'threshold_percentage': 80, 'token_cap': 100000}

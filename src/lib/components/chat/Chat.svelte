@@ -458,7 +458,8 @@
 		chatHistory: typeof history,
 		system: string,
 		threshold: number | null,
-		contextWindow: number | null
+		contextWindow: number | null,
+		streams: typeof messageStreams
 	) => {
 		if (!chatHistory?.currentId && !threshold) {
 			return null;
@@ -469,9 +470,11 @@
 			: [];
 		const reading = measureRequestTokens(messages, system);
 		const estimatedTokens = reading.tokens;
+		const reply = messages.at(-1);
 
 		return {
 			...reading,
+			rate: reply?.done === false && !reply.error ? streams[reply.id]?.rate : undefined,
 			estimated_tokens: estimatedTokens,
 			threshold,
 			percent: threshold > 0 ? Math.max(0, Math.round((estimatedTokens / threshold) * 100)) : null,
@@ -506,7 +509,8 @@
 			history,
 			params?.system || $settings?.system || '',
 			contextThreshold,
-			contextWindow
+			contextWindow,
+			messageStreams
 		) ?? (contextCompactionEnabled ? serverContextUsage : null);
 	$: embeddedHeaderTitle = embeddedTitle || $chatTitle || $i18n.t('Chat');
 
@@ -1825,7 +1829,10 @@
 	// The socket has no id while it reconnects.
 	let sessionId: string | undefined = $socket?.id;
 	// Per streaming message: its chat, the last event number applied, and events waiting to be applied.
-	let messageStreams: Record<string, { chatId: string; sequence?: number; queue: any[] }> = {};
+	let messageStreams: Record<
+		string,
+		{ chatId: string; sequence?: number; queue: any[]; rate?: ContextReading['rate'] }
+	> = {};
 
 	const getMessageStream = (chatId: string, messageId: string) => {
 		const stream = (messageStreams[messageId] ??= { chatId, queue: [] });
@@ -1862,6 +1869,15 @@
 					return 'gap';
 				}
 				getMessageStream(event.chat_id, messageId).sequence = sequence;
+			}
+			const rate = data?.generation_rate;
+			if (Number.isFinite(rate?.tokens_per_second) && rate.tokens_per_second > 0) {
+				getMessageStream(event.chat_id, messageId).rate = {
+					tokensPerSecond: rate.tokens_per_second,
+					estimated: rate.estimated === true,
+					model: message.model,
+					expiresAt: performance.now() + 2500
+				};
 			}
 			responseCompletionEventHandler(data, message);
 			return 'applied';

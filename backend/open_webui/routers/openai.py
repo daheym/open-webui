@@ -1668,6 +1668,16 @@ async def generate_chat_completion(
     is_streaming_request = bool(payload.get('stream', False))
     if not is_streaming_request:
         payload.pop('stream_options', None)
+    elif (
+        api_config.get('provider') == 'vllm'
+        and not is_responses
+        and (metadata or {}).get('chat_id')
+        and metadata.get('message_id')
+    ):
+        # Only ask vLLM for per-chunk counters on interactive Chat Completions.
+        options = payload.get('stream_options') or {}
+        if options.get('include_usage', True):
+            payload['stream_options'] = {'include_usage': True, 'continuous_usage_stats': True, **options}
 
     payload = JSONCodec.dumps(payload)
 

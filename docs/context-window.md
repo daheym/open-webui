@@ -5,6 +5,16 @@ Select it for the token count, remaining space, window size and the source of
 each reading. The composer uses the smallest known window when several models
 are selected. Use the model list in the panel to inspect the others.
 
+While a reply streams, **t/s** shows output tokens per second for the active
+reply, including streamed reasoning. It updates about twice a second over
+the last two seconds of generation. Open the ring to see the rate in the
+panel, including in **Ring only** mode. The reading clears when the reply
+ends or the stream goes quiet.
+
+Connections configured as vLLM supply live counts. When a provider sends
+no live counts, **≈** marks an estimate of one token per four characters.
+Prompt processing and time spent waiting for tools are excluded.
+
 ## Warnings and preferences
 
 An amber warning appears above the input at **80%**. At **100%** it turns
