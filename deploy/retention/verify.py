@@ -122,7 +122,8 @@ with httpx.Client(base_url='http://127.0.0.1:8080', trust_env=False, timeout=15)
     try:
         for _ in range(120):
             status = get('/status')
-            if status['latest']['mode'] == 'scheduled' and not status['active']:
+            # The scheduler can claim a job between the active-state and history reads.
+            if status['latest']['mode'] == 'scheduled' and status['latest']['finished'] and not status['active']:
                 break
             time.sleep(1)
         check(status['latest'], 'scheduled', locked=True)
