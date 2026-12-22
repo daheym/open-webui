@@ -355,6 +355,42 @@ def check_automation_chats(browser, origin, password):
     print('Automation chat grouping, reload, keyboard expansion and individual chats passed.', flush=True)
 
 
+def check_automatic_model(browser, origin, password):
+    page, errors = sign_in(browser, origin, password)
+    page.goto('/automations', wait_until='domcontentloaded')
+    page.get_by_role('button', name='New automation', exact=True).click()
+    page.get_by_text('Create manually', exact=True).click()
+    expect(page.get_by_role('button', name='Create', exact=True)).to_be_enabled()
+    page.get_by_placeholder('Automation name').fill('Follow available model')
+    page.get_by_placeholder('Enter prompt here.').fill('Automatic model fixture')
+    page.get_by_text('Select model', exact=True).click()
+    page.get_by_text('Automatic', exact=True).click()
+    page.get_by_role('switch', name='Active', exact=True).click()
+    with page.expect_response('**/api/v1/automations/create') as response:
+        page.get_by_role('button', name='Create', exact=True).click()
+    assert response.value.ok, response.value.text()
+    saved = response.value.json()
+    assert saved['data']['action']['model_id'] is None and not saved['is_active']
+    path = '/api/v1/automations/' + saved['id']
+    page.goto('/automations/' + saved['id'], wait_until='domcontentloaded')
+    expect(page.get_by_text('Automatic', exact=True)).to_be_visible(timeout=15000)
+    for count, model_id in enumerate([MODEL, 'replacement-model'], 1):
+        with patch('retention_model.MODEL', model_id):
+            assert page.request.post(path + '/run', headers={'Origin': origin}).ok
+            for _ in range(150):
+                runs = page.request.get(path + '/runs').json()
+                if len(runs) == count:
+                    break
+                time.sleep(0.1)
+            assert len(runs) == count and runs[0]['status'] == 'success', runs
+            chat = page.request.get('/api/v1/chats/' + runs[0]['chat_id']).json()['chat']
+            assert chat['models'] == [model_id], chat['models']
+    assert page.request.get(path).json()['data']['action']['model_id'] is None
+    assert not errors, errors[:2]
+    page.context.close()
+    print('Automatic automation followed a changed provider model across two runs.', flush=True)
+
+
 def check_context_window(browser, origin, password):
     page, errors = sign_in(browser, origin, password)
     meter = page.locator('[data-context-window]')
@@ -679,6 +715,7 @@ def run():
             # Reuse the same database through a second listener, as the Docker profiles do.
             use_request_origin(root / 'test.db')
             check_http_stream(browser, origin.replace('127.0.0.1', 'retention.test'), password, polling=False)
+            check_automatic_model(browser, origin, password)
         with isolated_server(root, model_url, polling=True, manual_only=False) as origin:
             check_http_stream(browser, origin, password, polling=True)
             check_automatic_compaction(browser, origin.replace('retention.test', '127.0.0.1'), password)

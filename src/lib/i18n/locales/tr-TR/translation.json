@@ -817,6 +817,7 @@
 	"Choose a valid start and end date.": "Geçerli bir başlangıç ve bitiş tarihi seçin.",
 	"Choose a VRM file, up to 25 MiB.": "En fazla 25 MiB boyutunda bir VRM dosyası seçin.",
 	"Choose a VRMA file, up to 10 MiB.": "En fazla 10 MiB boyutunda bir VRMA dosyası seçin.",
+	"Choose an available model on each run, preferring loaded models.": "",
 	"Choose at least one calendar": "En az bir takvim seçin",
 	"Choose channel": "Kanal seç",
 	"Choose folder": "Klasör seç",

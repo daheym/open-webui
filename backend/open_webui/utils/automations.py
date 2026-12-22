@@ -43,7 +43,7 @@ from open_webui.models.messages import MessageForm
 from open_webui.models.users import Users
 from open_webui.utils.auth import create_token, get_verified_user_by_id, is_verified_user
 from open_webui.utils.misc import parse_duration
-from open_webui.utils.models import get_all_models
+from open_webui.utils.models import get_all_models, get_filtered_models
 from open_webui.utils.recurrence import (
     _resolve_tz,
     next_n_runs_ns,
@@ -239,10 +239,48 @@ async def _resolve_model_defaults(app, model_id: str) -> dict:
     return defaults
 
 
+async def _available_automation_model(request, user) -> str:
+    """Choose from the owner's freshly advertised chat models, using the same IDs as the registry."""
+    models = await get_all_models(request, refresh=True, user=user)
+    registry = {model['id']: model for model in models}
+    visible = await get_filtered_models(list(registry.values()), user)
+    candidates = []
+    for model in visible:
+        info = model.get('info') or {}
+        if (
+            (info.get('meta') or {}).get('hidden')
+            or (model.get('pipeline') or {}).get('type') == 'filter'
+            or model.get('router')
+            or model.get('pipe')
+            or model['id'].startswith('agent:')
+        ):
+            continue
+        # Workspace presets can outlive the provider model they reference.
+        if model.get('preset') and info.get('base_model_id') not in registry:
+            continue
+        candidates.append(model)
+
+    if not candidates:
+        raise ValueError('No available chat model for this automation.')
+
+    defaults = (await Config.get('ui.default_models') or '').split(',')
+    order = await Config.get('ui.model_order_list') or []
+    priority = {key: i for i, key in enumerate(dict.fromkeys([m.strip() for m in defaults] + order))}
+    selected = min(
+        candidates,
+        key=lambda model: (
+            model.get('loaded') is not True,
+            priority.get(model['id'], len(priority)),
+            model['id'],
+        ),
+    )
+    return selected['id']
+
+
 async def validate_automation_machine(request, user, action: dict, automation_id: str | None = None):
     machine = automation_machine_of(action)
     model_id = action['model_id']
-    is_agent = model_id.startswith('agent:')
+    is_agent = bool(model_id and model_id.startswith('agent:'))
     if not machine.get('server_id'):
         if is_agent:
             raise HTTPException(400, 'Select a machine for the agent.')
@@ -254,7 +292,7 @@ async def validate_automation_machine(request, user, action: dict, automation_id
         scope = (template.get('data') or {}).get('scope')
         if (action.get('target') or {}).get('type') == 'channel' and (is_agent or scope == 'chat'):
             raise HTTPException(400, 'This machine requires a chat destination.')
-        if scope == 'model':
+        if scope == 'model' and model_id is not None:
             await require_model_access(user, model_id, machine['server_id'], request)
         return
     metadata = {'machine_id': machine['server_id'], 'model_id': model_id}
@@ -476,10 +514,18 @@ async def _execute_automation(
             expires_delta=expires_delta or timedelta(hours=1),
         )
 
-        if not app.state.MODELS:
-            await get_all_models(await _build_request(app, token=token), user=user)
-
         request = await _build_request(app, token=token)
+        # Plain code can finish without sending a prompt, even while providers are offline.
+        needs_model = (
+            action['type'] == 'prompt' or action.get('tools') or automation_machine_of(action).get('server_id')
+        )
+        if model_id is None and needs_model:
+            model_id = await _available_automation_model(request, user)
+            action = {**action, 'model_id': model_id}
+            automation = automation.model_copy(update={'data': {**automation.data, 'action': action}})
+        elif model_id is not None and not app.state.MODELS:
+            await get_all_models(request, user=user)
+
         await validate_automation_machine(request, user, action, automation.id)
 
         if action['type'] == 'code':
@@ -524,6 +570,8 @@ async def _execute_automation(
                 await sio.emit('automation:result', finished, room=f'user:{automation.user_id}')
                 return
             prompt = result.prompt
+            if model_id is None:
+                model_id = await _available_automation_model(request, user)
         else:
             prompt = fill_variables(await prompt_template(action['prompt'], user), variables, strict=False)
 

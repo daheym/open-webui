@@ -844,6 +844,7 @@
 	"Choose a valid start and end date.": "יש לבחור תאריך התחלה ותאריך סיום תקינים.",
 	"Choose a VRM file, up to 25 MiB.": "יש לבחור קובץ VRM בגודל של עד 25 MiB.",
 	"Choose a VRMA file, up to 10 MiB.": "יש לבחור קובץ VRMA בגודל של עד 10 MiB.",
+	"Choose an available model on each run, preferring loaded models.": "",
 	"Choose at least one calendar": "יש לבחור לפחות לוח שנה אחד",
 	"Choose channel": "בחר ערוץ",
 	"Choose folder": "בחר תיקייה",

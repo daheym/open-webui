@@ -817,6 +817,7 @@
 	"Choose a valid start and end date.": "Aukeratu baliozko hasiera- eta amaiera-datak.",
 	"Choose a VRM file, up to 25 MiB.": "Aukeratu VRM fitxategi bat, gehienez 25 MiB-ekoa.",
 	"Choose a VRMA file, up to 10 MiB.": "Aukeratu VRMA fitxategi bat, gehienez 10 MiB-ekoa.",
+	"Choose an available model on each run, preferring loaded models.": "",
 	"Choose at least one calendar": "Aukeratu egutegi bat gutxienez",
 	"Choose channel": "Aukeratu kanala",
 	"Choose folder": "Aukeratu karpeta",

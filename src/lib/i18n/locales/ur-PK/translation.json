@@ -817,6 +817,7 @@
 	"Choose a valid start and end date.": "آغاز اور اختتام کی درست تاریخیں منتخب کریں۔",
 	"Choose a VRM file, up to 25 MiB.": "زیادہ سے زیادہ 25 MiB کی VRM فائل منتخب کریں۔",
 	"Choose a VRMA file, up to 10 MiB.": "زیادہ سے زیادہ 10 MiB کی VRMA فائل منتخب کریں۔",
+	"Choose an available model on each run, preferring loaded models.": "",
 	"Choose at least one calendar": "کم از کم ایک کیلنڈر منتخب کریں",
 	"Choose channel": "چینل منتخب کریں",
 	"Choose folder": "فولڈر منتخب کریں",

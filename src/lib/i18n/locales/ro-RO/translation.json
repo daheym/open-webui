@@ -844,6 +844,7 @@
 	"Choose a valid start and end date.": "Alegeți o dată de început și o dată de sfârșit valide.",
 	"Choose a VRM file, up to 25 MiB.": "Alegeți un fișier VRM de maximum 25 MiB.",
 	"Choose a VRMA file, up to 10 MiB.": "Alegeți un fișier VRMA de maximum 10 MiB.",
+	"Choose an available model on each run, preferring loaded models.": "",
 	"Choose at least one calendar": "Alegeți cel puțin un calendar",
 	"Choose channel": "Alege canalul",
 	"Choose folder": "Alege folderul",

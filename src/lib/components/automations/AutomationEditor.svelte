@@ -138,7 +138,7 @@
 		if (promptMeasureEl) observer.observe(promptMeasureEl);
 		return () => observer.disconnect();
 	});
-	let model_id = '';
+	let model_id: string | null = '';
 	let folder_id = '';
 	let target_type: 'chat' | 'channel' = 'chat';
 	let channel_id = '';
@@ -246,7 +246,7 @@
 		if (
 			!name.trim() ||
 			(action_type === 'prompt' ? !prompt.trim() : !code.trim()) ||
-			!model_id.trim()
+			(model_id !== null && !model_id.trim())
 		) {
 			toast.error($i18n.t('Name, prompt, and model are required'));
 			return;
@@ -284,7 +284,7 @@
 								? { ...automation.data.action, code }
 								: { type: 'code' as const, code, tools: [] }
 							: { type: 'prompt' as const, prompt: prompt.trim() }),
-						model_id: model_id.trim(),
+						model_id: model_id?.trim() ?? null,
 						machine: machineServerId
 							? { server_id: machineServerId, cwd: machineCwd.trim() || undefined }
 							: undefined,

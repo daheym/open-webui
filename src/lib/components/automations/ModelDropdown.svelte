@@ -7,9 +7,9 @@
 	import Dropdown from '$lib/components/common/Dropdown.svelte';
 	import Search from '$lib/components/icons/Search.svelte';
 
-	const i18n = getContext('i18n');
+	const i18n = getContext<typeof import('$lib/i18n').default>('i18n');
 
-	export let model_id = '';
+	export let model_id: string | null = '';
 	export let items: Model[] = [];
 	export let disabled = false;
 
@@ -24,9 +24,12 @@
 	let showDropdown = false;
 	let modelSearch = '';
 
-	$: modelLabel = model_id
-		? items.find((m) => m.id === model_id)?.name || model_id
-		: $i18n.t('Select model');
+	$: modelLabel =
+		model_id === null
+			? $i18n.t('Automatic')
+			: model_id
+				? items.find((m) => m.id === model_id)?.name || model_id
+				: $i18n.t('Select model');
 
 	$: filteredModels = (
 		modelSearch
@@ -37,6 +40,9 @@
 				)
 			: items
 	).filter((m) => !(m?.info?.meta?.hidden ?? false));
+
+	$: showAutomatic = $i18n.t('Automatic').toLowerCase().includes(modelSearch.toLowerCase());
+	$: resultCount = filteredModels.length + Number(showAutomatic);
 </script>
 
 <Dropdown bind:show={showDropdown} {side} {align}>
@@ -62,7 +68,7 @@
 				/>
 			</svg>{/if}
 		<span
-			class:sr-only={!plain && !model_id}
+			class:sr-only={!plain && model_id === ''}
 			class={plain ? 'truncate' : 'whitespace-nowrap max-w-32 truncate'}>{modelLabel}</span
 		>
 		{#if !plain}<svg
@@ -85,11 +91,11 @@
 			<Search className="size-3.5" strokeWidth="2.5" />
 			<div class="sr-only" aria-live="polite" aria-atomic="true">
 				{#if modelSearch}
-					{filteredModels.length === 0
+					{resultCount === 0
 						? $i18n.t('No results found')
-						: filteredModels.length === 1
+						: resultCount === 1
 							? $i18n.t('1 item')
-							: $i18n.t('{{count}} items', { count: filteredModels.length })}
+							: $i18n.t('{{count}} items', { count: resultCount })}
 				{/if}
 			</div>
 			<input
@@ -105,6 +111,25 @@
 			<div class="px-2 text-[0.6875rem] text-base-500 py-0.5">
 				{$i18n.t('Models')}
 			</div>
+
+			{#if showAutomatic}
+				<button
+					type="button"
+					class="w-full px-2 py-1 rounded-xl text-start text-[0.8125rem] hover:bg-base-100 dark:hover:bg-base-800"
+					aria-pressed={model_id === null}
+					on:click={() => {
+						model_id = null;
+						showDropdown = false;
+						modelSearch = '';
+						onChange();
+					}}
+				>
+					<span class="font-medium">{$i18n.t('Automatic')}</span>
+					<span class="block text-xs text-base-500">
+						{$i18n.t('Choose an available model on each run, preferring loaded models.')}
+					</span>
+				</button>
+			{/if}
 
 			{#each filteredModels as model (model.id)}
 				<button

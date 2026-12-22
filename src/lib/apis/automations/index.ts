@@ -45,7 +45,7 @@ export type AutomationTrigger = AutomationSchedule | AutomationWebhook;
 export type AutomationPromptAction = {
 	type: 'prompt';
 	prompt: string;
-	model_id: string;
+	model_id: string | null; // null selects an available model at run time
 	machine?: AutomationMachineConfig | null;
 	target?: AutomationTarget | null;
 };
@@ -62,7 +62,7 @@ export type AutomationCodeAction = {
 	type: 'code';
 	code: string;
 	args?: any;
-	model_id: string;
+	model_id: string | null; // null selects an available model at run time
 	machine?: AutomationMachineConfig | null;
 	target?: AutomationTarget | null;
 	/** Set by the server. */

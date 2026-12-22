@@ -69,7 +69,8 @@ if os.getenv('TEST_POSTGRES'):
 from open_webui.internal.db import AsyncSessionLocal as Session
 from open_webui.internal.db import async_engine, get_async_session
 from open_webui.main import app
-from open_webui.models.automations import Automation
+from open_webui.models.auths import Auths
+from open_webui.models.automations import Automation, AutomationData, AutomationModel
 from open_webui.models.chat_messages import ChatMessage
 from open_webui.models.chats import Chat, ChatFile
 from open_webui.models.files import File
@@ -78,6 +79,7 @@ from open_webui.models.retention import Policy, RetentionFile, RetentionJob, Ret
 from open_webui.models.shared_chats import SharedChat
 from open_webui.models.users import User
 from open_webui.storage import provider
+from open_webui.utils import automations as runs
 from open_webui.utils import context_compaction as compaction
 from open_webui.utils import retention as service
 from open_webui.utils import retention_resources as resources
@@ -168,6 +170,110 @@ class ContextWindowTests(unittest.IsolatedAsyncioTestCase):
             result = await compaction.compact_chat_branch(None, None, None, 'model', {})
             self.assertFalse(result['compacted'])
             self.assertEqual(result['reason'], 'disabled')
+
+
+class AutomationModelTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.owner = SimpleNamespace(id='owner', role='admin')
+        self.request = SimpleNamespace()
+        self.app = SimpleNamespace(state=SimpleNamespace(MODELS={'old': {}}))
+        self.automation = AutomationModel(
+            id='task',
+            name='Test',
+            user_id='owner',
+            is_active=True,
+            created_at=1,
+            updated_at=1,
+            data=AutomationData(
+                action={
+                    'type': 'prompt',
+                    'prompt': 'Hello',
+                    'model_id': None,
+                    'target': {'type': 'channel', 'channel_id': 'room'},
+                }
+            ).model_dump(),
+        )
+        self.discover = self.enterContext(patch.object(runs, 'get_all_models', new_callable=AsyncMock))
+        self.filtered = self.enterContext(patch.object(runs, 'get_filtered_models', new_callable=AsyncMock))
+        self.filtered.side_effect = lambda models, user: [m for m in models if m['id'] != 'private']
+        settings = {'ui.default_models': 'missing, default', 'ui.model_order_list': ['second']}
+        self.enterContext(patch.object(runs.Config, 'get', AsyncMock(side_effect=settings.get)))
+        self.enterContext(patch.object(runs, '_build_request', AsyncMock(return_value=self.request)))
+        self.enterContext(patch.object(runs.Users, 'get_user_by_id', AsyncMock(return_value=self.owner)))
+        self.enterContext(patch.object(runs, 'is_verified_user', return_value=True))
+        self.enterContext(
+            patch.object(Auths, 'get_auth_by_id', AsyncMock(return_value=SimpleNamespace(session_stamp=1)))
+        )
+        self.enterContext(patch.object(runs, 'create_token', return_value='test'))
+        self.enterContext(patch.object(runs, 'prompt_template', AsyncMock(return_value='Hello')))
+        self.channel = self.enterContext(patch.object(runs, '_execute_channel_automation', AsyncMock()))
+        self.record = self.enterContext(patch.object(runs, '_record_run', AsyncMock()))
+        self.enterContext(patch('open_webui.socket.main.sio.emit', AsyncMock()))
+
+    async def test_each_run_uses_live_owner_catalog_without_pinning(self):
+        self.discover.side_effect = [
+            [{'id': 'default'}, {'id': 'live', 'loaded': True}],
+            [{'id': 'second'}, {'id': 'default'}],
+            [{'id': 'aaa'}, {'id': 'second'}],
+        ]
+        for trigger, expected in [('schedule', 'live'), ('manual', 'default'), ('webhook', 'second')]:
+            await runs._execute_automation(self.app, self.automation, trigger=trigger)
+            self.discover.assert_awaited_with(self.request, refresh=True, user=self.owner)
+            self.assertIs(self.filtered.await_args.args[1], self.owner)
+            self.assertEqual(self.channel.await_args.args[4], expected)
+            self.assertIsNone(self.automation.data['action']['model_id'])
+
+    async def test_no_eligible_model_records_error_before_delivery(self):
+        self.discover.return_value = [
+            {'id': 'private'},
+            {'id': 'hidden', 'info': {'meta': {'hidden': True}}},
+            {'id': 'filter', 'pipeline': {'type': 'filter'}},
+            {'id': 'agent:local'},
+            {'id': 'orphan', 'preset': True, 'info': {'base_model_id': 'gone'}},
+        ]
+        await runs._execute_automation(self.app, self.automation)
+        self.channel.assert_not_awaited()
+        self.assertEqual(self.record.await_args.args[2], 'error')
+        self.assertIn('No available chat model', self.record.await_args.kwargs['error'])
+
+    async def test_fixed_model_keeps_original_behavior(self):
+        self.automation.data['action']['model_id'] = 'old'
+        await runs._execute_automation(self.app, self.automation)
+        self.discover.assert_not_awaited()
+        self.assertEqual(self.channel.await_args.args[4], 'old')
+
+    async def test_code_prompt_resolves_after_code_runs(self):
+        action = self.automation.data['action']
+        action.update(type='code', code='pass')
+        action.pop('prompt')
+        self.enterContext(patch.object(runs.AutomationRuns, 'get_latest', AsyncMock(return_value=None)))
+        self.enterContext(patch.object(runs.Automations, 'update_state_by_id', AsyncMock()))
+        result = runs.AutomationCodeResult(prompt='Send this')
+        self.enterContext(patch.object(runs, 'execute_automation_code', AsyncMock(return_value=result)))
+        self.discover.return_value = [{'id': 'live'}]
+        await runs._execute_automation(self.app, self.automation)
+        self.assertEqual(self.channel.await_args.args[3:5], ('Send this', 'live'))
+        self.assertIsNone(action['model_id'])
+
+    async def test_machine_access_uses_resolved_id(self):
+        self.automation.data['action']['machine'] = {'server_id': 'template:work'}
+        self.discover.return_value = [{'id': 'live'}]
+        template = AsyncMock(return_value=(None, {'data': {'scope': 'model'}}))
+        self.enterContext(patch('open_webui.utils.machines.template_connection', template))
+        access = self.enterContext(patch('open_webui.utils.machines.require_model_access', AsyncMock()))
+        await runs._execute_automation(self.app, self.automation)
+        access.assert_awaited_once_with(self.owner, 'live', 'template:work', self.request)
+        self.assertEqual(self.channel.await_args.args[1].data['action']['model_id'], 'live')
+        self.assertIsNone(self.automation.data['action']['model_id'])
+
+    async def test_code_only_run_needs_no_provider(self):
+        self.automation.data['action'] = {'type': 'code', 'code': 'pass', 'model_id': None}
+        self.enterContext(patch.object(runs.AutomationRuns, 'get_latest', AsyncMock(return_value=None)))
+        self.enterContext(patch.object(runs.Automations, 'update_state_by_id', AsyncMock()))
+        self.enterContext(patch.object(runs, 'execute_automation_code', AsyncMock(return_value=None)))
+        await runs._execute_automation(self.app, self.automation)
+        self.discover.assert_not_awaited()
+        self.assertEqual(self.record.await_args.args[2], 'success')
 
 
 class AutomationChatTests(unittest.IsolatedAsyncioTestCase):

@@ -817,6 +817,7 @@
 	"Choose a valid start and end date.": "올바른 시작일과 종료일을 선택하세요.",
 	"Choose a VRM file, up to 25 MiB.": "최대 25 MiB의 VRM 파일을 선택하세요.",
 	"Choose a VRMA file, up to 10 MiB.": "최대 10 MiB의 VRMA 파일을 선택하세요.",
+	"Choose an available model on each run, preferring loaded models.": "",
 	"Choose at least one calendar": "캘린더를 하나 이상 선택하세요",
 	"Choose channel": "채널 선택",
 	"Choose folder": "폴더 선택",

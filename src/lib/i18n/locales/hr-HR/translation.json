@@ -844,6 +844,7 @@
 	"Choose a valid start and end date.": "Odaberite valjani početni i završni datum.",
 	"Choose a VRM file, up to 25 MiB.": "Odaberite VRM datoteku do 25 MiB.",
 	"Choose a VRMA file, up to 10 MiB.": "Odaberite VRMA datoteku do 10 MiB.",
+	"Choose an available model on each run, preferring loaded models.": "",
 	"Choose at least one calendar": "Odaberite barem jedan kalendar",
 	"Choose channel": "Odaberite kanal",
 	"Choose folder": "Odaberite mapu",

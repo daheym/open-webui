@@ -52,7 +52,7 @@
 	let action_type: 'prompt' | 'code' = 'prompt';
 	let showActionTypeMenu = false;
 	const actionTypes: ('prompt' | 'code')[] = ['prompt', 'code'];
-	let model_id = '';
+	let model_id: string | null = '';
 	let machineServerId = '';
 	let machineCwd = '';
 	let machines: MachineServer[] = [];
@@ -87,7 +87,7 @@
 		modelsLoading = visible && !!machineId && target === 'chat';
 		if (!visible) return;
 		if (!modelsLoading) {
-			if (model_id.startsWith('agent:')) model_id = '';
+			if (model_id?.startsWith('agent:')) model_id = '';
 			return;
 		}
 		modelTimer = setTimeout(async () => {
@@ -95,7 +95,7 @@
 				const available = await getAutomationModels(getAccessToken(), machineId, cwd.trim());
 				if (request !== modelRequest) return;
 				agentModels = available;
-				if (model_id.startsWith('agent:') && !available.some((model) => model.id === model_id)) {
+				if (model_id?.startsWith('agent:') && !available.some((model) => model.id === model_id)) {
 					model_id = '';
 				}
 			} catch (error: any) {
@@ -114,7 +114,10 @@
 	$: allowWebhook = !!$config?.features?.enable_automation_webhooks;
 
 	const submitHandler = async () => {
-		if (!(action_type === 'code' ? code : prompt).trim() || !model_id.trim()) {
+		if (
+			!(action_type === 'code' ? code : prompt).trim() ||
+			(model_id !== null && !model_id.trim())
+		) {
 			toast.error($i18n.t('Name, prompt, and model are required'));
 			return;
 		}
@@ -150,7 +153,7 @@
 						...(action_type === 'code'
 							? { type: 'code' as const, code, tools: [] }
 							: { type: 'prompt' as const, prompt: prompt.trim() }),
-						model_id: model_id.trim(),
+						model_id: model_id?.trim() ?? null,
 						machine: machineServerId
 							? { server_id: machineServerId, cwd: machineCwd.trim() || undefined }
 							: undefined,

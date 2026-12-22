@@ -817,6 +817,7 @@
 	"Choose a valid start and end date.": "Kies een geldige begin- en einddatum.",
 	"Choose a VRM file, up to 25 MiB.": "Kies een VRM-bestand van maximaal 25 MiB.",
 	"Choose a VRMA file, up to 10 MiB.": "Kies een VRMA-bestand van maximaal 10 MiB.",
+	"Choose an available model on each run, preferring loaded models.": "",
 	"Choose at least one calendar": "Kies minstens één agenda",
 	"Choose channel": "Kanaal kiezen",
 	"Choose folder": "Map kiezen",

@@ -817,6 +817,7 @@
 	"Choose a valid start and end date.": "Яроқли бошланиш ва тугаш санасини танланг.",
 	"Choose a VRM file, up to 25 MiB.": "25 MiB-гача бўлган VRM файлини танланг.",
 	"Choose a VRMA file, up to 10 MiB.": "10 MiB-гача бўлган VRMA файлини танланг.",
+	"Choose an available model on each run, preferring loaded models.": "",
 	"Choose at least one calendar": "Камида битта календарни танланг",
 	"Choose channel": "Канални танланг",
 	"Choose folder": "Жилдни танланг",

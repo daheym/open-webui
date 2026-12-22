@@ -871,6 +871,7 @@
 	"Choose a valid start and end date.": "Виберіть правильні дати початку й завершення.",
 	"Choose a VRM file, up to 25 MiB.": "Виберіть файл VRM розміром до 25 МіБ.",
 	"Choose a VRMA file, up to 10 MiB.": "Виберіть файл VRMA розміром до 10 МіБ.",
+	"Choose an available model on each run, preferring loaded models.": "",
 	"Choose at least one calendar": "Виберіть принаймні один календар",
 	"Choose channel": "Виберіть канал",
 	"Choose folder": "Виберіть папку",

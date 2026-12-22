@@ -115,7 +115,7 @@ AutomationTrigger = Annotated[Union[AutomationSchedule, AutomationWebhook], Fiel
 class AutomationPromptAction(BaseModel):
     type: Literal['prompt'] = 'prompt'
     prompt: str
-    model_id: str
+    model_id: Optional[str]  # Explicit null selects an available model at run time.
     machine: Optional[AutomationMachineConfig] = None
     target: Optional[AutomationTarget] = None
 
@@ -134,7 +134,7 @@ class AutomationCodeAction(BaseModel):
     type: Literal['code'] = 'code'
     code: str
     args: Optional[Any] = None
-    model_id: str
+    model_id: Optional[str]  # Explicit null selects an available model at run time.
     machine: Optional[AutomationMachineConfig] = None
     target: Optional[AutomationTarget] = None
     tools: list[AutomationTool] = []  # server-owned

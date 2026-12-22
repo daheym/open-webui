@@ -73,6 +73,18 @@ command on a new release, **stop and back up the trial** as described below.
 Startup applies any pending migrations. Use a freshly restored snapshot for
 any rollback to the old image.
 
+## Choose a model for each automation run
+
+When creating or editing an automation, choose **Model → Automatic** and save.
+Each run refreshes the provider list and considers visible chat models the
+owner can access. Loaded models come first. Ties follow the instance defaults,
+then the configured model order, then model ID. If no eligible model is
+available, the run records an error. The next trigger checks again.
+
+Automatic selection can send prompts to different providers across runs.
+Choose a specific model to keep using it. Existing automations keep their
+saved selection. API clients can opt in by sending `null` for `data.action.model_id`.
+
 ## Group scheduled chats
 
 Open **…** beside **Chats** in the sidebar and choose **Group by → Automation**.

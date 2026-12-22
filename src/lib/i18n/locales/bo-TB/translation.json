@@ -817,6 +817,7 @@
 	"Choose a valid start and end date.": "ནུས་ལྡན་གྱི་འགོ་འཛུགས་དང་མཇུག་བསྡུའི་ཚེས་གྲངས་འདེམས།",
 	"Choose a VRM file, up to 25 MiB.": "VRM ཡིག་ཆ་ཞིག་འདེམས། མང་ཤོས་ 25 MiB",
 	"Choose a VRMA file, up to 10 MiB.": "VRMA ཡིག་ཆ་ཞིག་འདེམས། མང་ཤོས་ 10 MiB",
+	"Choose an available model on each run, preferring loaded models.": "",
 	"Choose at least one calendar": "ཉུང་མཐར་ལོ་ཐོ་གཅིག་གདམ་རོགས།",
 	"Choose channel": "བགྲོ་གླེང་འདེམས།",
 	"Choose folder": "ཡིག་སྣོད་འདེམས།",
